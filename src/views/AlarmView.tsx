@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
@@ -111,10 +112,23 @@ function AlarmEditor({
       });
       if (result.canceled || !result.assets?.length) return;
       const asset = result.assets[0];
+      // The picker hands back a cache file the OS may delete; copy it into
+      // the documents directory so the saved tone keeps working.
+      let uri = asset.uri;
+      try {
+        if (FileSystem.documentDirectory) {
+          const safeName = (asset.name || 'tone').replace(/[^a-zA-Z0-9._-]/g, '_');
+          const dest = `${FileSystem.documentDirectory}tone-${uid()}-${safeName}`;
+          await FileSystem.copyAsync({ from: asset.uri, to: dest });
+          uri = dest;
+        }
+      } catch {
+        // fall back to the cache URI
+      }
       setDraft((prev) => ({
         ...prev,
         ringtone: 'custom',
-        customToneUri: asset.uri,
+        customToneUri: uri,
         customToneName: asset.name || 'My music',
       }));
     } catch {
@@ -166,12 +180,16 @@ function AlarmEditor({
       return;
     }
     stopPreview();
-    onSave(normalizeAlarm({ ...draft, enabled: true }));
+    onSave(normalizeAlarm({ ...draft, enabled: isNew ? true : draft.enabled }));
   };
 
-  const [openedAt] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const i = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(i);
+  }, []);
   const { time, ampm } = fmt12(draft.hour, draft.minute);
-  const nextRing = countdownText(nextFireDate(draft, new Date(openedAt)), openedAt);
+  const nextRing = countdownText(nextFireDate(draft, new Date(nowMs)), nowMs);
 
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
@@ -204,7 +222,7 @@ function AlarmEditor({
               <DateTimePicker
                 value={pickerDate}
                 mode="time"
-                is24Hour
+                is24Hour={false}
                 themeVariant={settings.theme}
                 display={Platform.OS === 'android' ? 'clock' : 'spinner'}
                 onChange={(_, date) => {
@@ -212,6 +230,11 @@ function AlarmEditor({
                   if (date) setDraft((prev) => ({ ...prev, hour: date.getHours(), minute: date.getMinutes() }));
                 }}
               />
+              {Platform.OS === 'ios' && (
+                <ScalePressable style={styles.pickerDone} onPress={() => setShowPicker(false)}>
+                  <Text style={styles.pickerDoneText}>Done</Text>
+                </ScalePressable>
+              )}
             </View>
           )}
 
@@ -683,29 +706,18 @@ export function AlarmScreen({
                 />
               </View>
 
-              {/* Hero Time */}
+              {/* Hero Time + meta pills filling the right side */}
               <View style={styles.alarmTimeRow}>
-                <Text style={[styles.alarmTime, !enabled && styles.textDimmed]}>{time}</Text>
-                <Text style={[styles.alarmAmpm, !enabled && styles.textDimmed]}>{ampm}</Text>
-              </View>
-
-              {/* Days + Feature Icons */}
-              <View style={styles.alarmFooter}>
-                {item.days.length > 0 ? (
-                  <DayCircles days={item.days} p={p} dimmed={!enabled} />
-                ) : (
-                  <View style={styles.oncePill}>
-                    <MaterialCommunityIcons name="calendar-outline" size={12} color={p.muted} />
-                    <Text style={styles.oncePillText}>Once</Text>
-                  </View>
-                )}
-
-                <View style={styles.iconMetaRow}>
+                <View style={styles.alarmTimeTextRow}>
+                  <Text style={[styles.alarmTime, !enabled && styles.textDimmed]}>{time}</Text>
+                  <Text style={[styles.alarmAmpm, !enabled && styles.textDimmed]}>{ampm}</Text>
+                </View>
+                <View style={styles.metaPillStack}>
                   {challenge ? (
-                    <View style={styles.iconChip}>
+                    <View style={styles.metaPill}>
                       <MaterialCommunityIcons
                         name={challengeIcon(item)}
-                        size={14}
+                        size={13}
                         color={enabled ? p.accentText : p.faint}
                       />
                       <Text style={[styles.iconChipText, !enabled && styles.textDimmed]}>
@@ -713,10 +725,10 @@ export function AlarmScreen({
                       </Text>
                     </View>
                   ) : null}
-                  <View style={styles.iconChip}>
+                  <View style={styles.metaPill}>
                     <MaterialCommunityIcons
                       name={item.ringtone === 'none' ? 'vibrate' : 'music-note-outline'}
-                      size={14}
+                      size={13}
                       color={p.muted}
                     />
                     <Text
@@ -727,14 +739,31 @@ export function AlarmScreen({
                     </Text>
                   </View>
                   {item.wakeUpCheckMin > 0 ? (
-                    <View style={styles.iconChip}>
-                      <MaterialCommunityIcons name="eye-check-outline" size={14} color={p.muted} />
+                    <View style={styles.metaPill}>
+                      <MaterialCommunityIcons name="eye-check-outline" size={13} color={p.muted} />
                       <Text style={[styles.iconChipText, !enabled && styles.textDimmed]}>
-                        {item.wakeUpCheckMin}m
+                        Wake check {item.wakeUpCheckMin}m
                       </Text>
                     </View>
                   ) : null}
                 </View>
+              </View>
+
+              {/* Days spread across the full card width */}
+              <View style={styles.alarmFooter}>
+                {item.days.length > 0 ? (
+                  <DayCircles days={item.days} p={p} dimmed={!enabled} spread />
+                ) : (
+                  <View style={styles.onceRow}>
+                    <View style={styles.oncePill}>
+                      <MaterialCommunityIcons name="calendar-outline" size={13} color={p.muted} />
+                      <Text style={styles.oncePillText}>Once</Text>
+                    </View>
+                    <Text style={[styles.onceHint, !enabled && styles.textDimmed]}>
+                      {repeatSummary(item.days)}
+                    </Text>
+                  </View>
+                )}
               </View>
             </ScalePressable>
           );
@@ -798,11 +827,11 @@ function makeStyles(p: Palette) {
     },
     countPill: {
       backgroundColor: p.surfaceElevated,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
     },
     countPillText: {
       fontSize: 12,
@@ -821,7 +850,7 @@ function makeStyles(p: Palette) {
       justifyContent: 'space-between',
       gap: 14,
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 24,
       padding: 20,
@@ -860,11 +889,11 @@ function makeStyles(p: Palette) {
     },
     nextTimeBadge: {
       backgroundColor: p.accentSoft,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.accentBorder,
       borderRadius: 16,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -886,7 +915,7 @@ function makeStyles(p: Palette) {
     /* Quick / Nap strip */
     quickCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
       paddingVertical: 12,
@@ -925,7 +954,7 @@ function makeStyles(p: Palette) {
     /* Alarm Card */
     alarmCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
       paddingHorizontal: 20,
@@ -963,9 +992,33 @@ function makeStyles(p: Palette) {
     },
     alarmTimeRow: {
       flexDirection: 'row',
-      alignItems: 'baseline',
-      marginTop: 2,
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 14,
+      marginTop: 4,
       marginBottom: 14,
+    },
+    alarmTimeTextRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      flexShrink: 1,
+    },
+    metaPillStack: {
+      alignItems: 'flex-end',
+      gap: 6,
+      flexShrink: 1,
+    },
+    metaPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: p.surfaceSunken,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: p.border,
+      borderRadius: 999,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      maxWidth: 168,
     },
     alarmTime: {
       fontSize: 52,
@@ -986,7 +1039,21 @@ function makeStyles(p: Palette) {
       opacity: 0.7,
     },
     alarmFooter: {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: p.border,
+      paddingTop: 14,
+    },
+    onceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
       gap: 12,
+      minHeight: 30,
+    },
+    onceHint: {
+      fontSize: 12.5,
+      fontWeight: '500',
+      color: p.muted,
     },
     oncePill: {
       flexDirection: 'row',
@@ -994,31 +1061,16 @@ function makeStyles(p: Palette) {
       alignSelf: 'flex-start',
       gap: 5,
       backgroundColor: p.surfaceSunken,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
     },
     oncePillText: {
       fontSize: 12,
       fontWeight: '600',
       color: p.muted,
-    },
-    iconMetaRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      gap: 14,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: p.border,
-      paddingTop: 12,
-    },
-    iconChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      maxWidth: '55%',
     },
     iconChipText: {
       fontSize: 12.5,
@@ -1032,18 +1084,19 @@ function makeStyles(p: Palette) {
       backgroundColor: p.bg,
     },
     editorScroll: {
-      padding: 20,
-      paddingBottom: 32,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      paddingBottom: 36,
     },
     timeHeroCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 24,
-      paddingVertical: 26,
+      paddingVertical: 28,
       paddingHorizontal: 20,
       alignItems: 'center',
-      marginBottom: 16,
+      marginBottom: 18,
       ...cardShadow(p),
     },
     heroEyebrow: {
@@ -1078,8 +1131,8 @@ function makeStyles(p: Palette) {
       gap: 6,
       backgroundColor: p.accentSoft,
       borderRadius: 999,
-      paddingHorizontal: 14,
-      paddingVertical: 6,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
       marginTop: 12,
     },
     tapCueText: {
@@ -1090,7 +1143,7 @@ function makeStyles(p: Palette) {
     pickerWrap: {
       backgroundColor: p.card,
       borderRadius: 20,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       marginBottom: 16,
       overflow: 'hidden',
@@ -1100,13 +1153,32 @@ function makeStyles(p: Palette) {
       fontSize: 12.5,
       fontWeight: '500',
       color: p.muted,
+      flexShrink: 1,
+      textAlign: 'right',
+      marginLeft: 12,
+    },
+    pickerDone: {
+      alignSelf: 'stretch',
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: p.border,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+    },
+    pickerDoneText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: p.accentText,
     },
     input: {
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       borderRadius: 14,
       paddingHorizontal: 16,
-      paddingVertical: 13,
+      paddingVertical: 14,
+      minHeight: 52,
       fontSize: 15.5,
       color: p.text,
       backgroundColor: p.inputBg,
@@ -1114,11 +1186,11 @@ function makeStyles(p: Palette) {
     chipRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: 8,
+      gap: 10,
     },
     subSection: {
-      marginTop: 16,
-      paddingTop: 14,
+      marginTop: 18,
+      paddingTop: 16,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: p.border,
     },
@@ -1127,8 +1199,8 @@ function makeStyles(p: Palette) {
       fontWeight: '700',
       letterSpacing: 1.3,
       color: p.muted,
-      marginTop: 14,
-      marginBottom: 8,
+      marginTop: 18,
+      marginBottom: 10,
     },
     helperText: {
       fontSize: 13,
@@ -1143,21 +1215,22 @@ function makeStyles(p: Palette) {
     },
     btnRow: {
       flexDirection: 'row',
+      flexWrap: 'wrap',
       gap: 10,
-      marginTop: 12,
+      marginTop: 14,
     },
     customToneRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
       backgroundColor: p.surfaceSunken,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 14,
-      paddingLeft: 14,
+      paddingLeft: 16,
       paddingRight: 8,
       paddingVertical: 8,
-      marginTop: 12,
+      marginTop: 14,
     },
     customToneName: {
       flex: 1,
@@ -1166,21 +1239,22 @@ function makeStyles(p: Palette) {
       color: p.text,
     },
     previewWrap: {
-      marginTop: 14,
+      marginTop: 16,
       alignItems: 'flex-start',
     },
     dividerSpace: {
-      marginTop: 12,
+      marginTop: 14,
     },
     errorBox: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
       backgroundColor: p.dangerSoft,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(242,100,100,0.3)',
       borderRadius: 16,
-      padding: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
       marginTop: 4,
     },
     errorText: {

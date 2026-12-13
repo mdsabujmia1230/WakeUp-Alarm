@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Notifications from 'expo-notifications';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ensureChannels } from './scheduling';
 import { Palette, palette } from './theme';
 import { Settings } from './types';
@@ -25,9 +25,14 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
   }, []);
 
   useEffect(() => {
-    // Syncing permission state from the OS on mount.
+    // Syncing permission state from the OS on mount and whenever the user
+    // returns from system settings (exact alarms / app settings).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     refresh();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => sub.remove();
   }, [refresh]);
 
   const statusPill = (v: boolean | null) =>
@@ -194,11 +199,6 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 18,
-      shadowColor: p.accent,
-      shadowOpacity: 0.42,
-      shadowRadius: 20,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 10,
     },
     eyebrow: {
       fontSize: 11,
@@ -224,10 +224,10 @@ function makeStyles(p: Palette) {
     },
     card: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
-      padding: 18,
+      padding: 20,
       marginTop: 14,
       ...cardShadow(p),
     },
@@ -261,8 +261,8 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 4,
       borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
     },
     pillText: {
       fontSize: 12,
@@ -277,14 +277,16 @@ function makeStyles(p: Palette) {
     cardBtn: {
       backgroundColor: p.accent,
       borderRadius: 14,
-      minHeight: 46,
+      minHeight: 48,
       alignItems: 'center',
       justifyContent: 'center',
       marginTop: 14,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
     },
     cardBtnSecondary: {
       backgroundColor: p.surfaceSunken,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
     },
     cardBtnText: {
@@ -299,13 +301,10 @@ function makeStyles(p: Palette) {
       gap: 8,
       backgroundColor: p.accent,
       borderRadius: 18,
-      height: 56,
+      minHeight: 56,
       marginTop: 26,
-      shadowColor: p.accent,
-      shadowOpacity: 0.36,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 6,
+      paddingHorizontal: 24,
+      paddingVertical: 14,
     },
     doneText: {
       color: p.onAccent,

@@ -37,10 +37,30 @@ export function TimerScreen({ settings }: { settings: Settings }) {
   const [label, setLabel] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const finishedRef = useRef<Set<string>>(new Set());
+  const playersRef = useRef<Map<string, ReturnType<typeof createAudioPlayer>>>(new Map());
+  const hasRunning = timers.some((t) => t.endsAt !== null);
 
+  // Tick only while a timer is running (screen stays mounted across tabs).
   useEffect(() => {
+    if (!hasRunning) return;
     const i = setInterval(() => setNowMs(Date.now()), 500);
     return () => clearInterval(i);
+  }, [hasRunning]);
+
+  // Stop any finish sounds when the screen finally unmounts.
+  useEffect(() => {
+    const players = playersRef.current;
+    return () => {
+      players.forEach((player) => {
+        try {
+          player.pause();
+          player.remove();
+        } catch {
+          // already removed
+        }
+      });
+      players.clear();
+    };
   }, []);
 
   useEffect(() => {
@@ -49,6 +69,7 @@ export function TimerScreen({ settings }: { settings: Settings }) {
         finishedRef.current.add(t.id);
         setAudioModeAsync({ playsInSilentMode: true }).catch(() => {});
         const player = createAudioPlayer(alarmSound);
+        playersRef.current.set(t.id, player);
         player.play();
         setTimeout(() => {
           try {
@@ -56,6 +77,7 @@ export function TimerScreen({ settings }: { settings: Settings }) {
           } catch {
             // already removed
           }
+          playersRef.current.delete(t.id);
         }, 15000);
         if (settings.vibration) Vibration.vibrate([0, 400, 200, 400]);
         setTimers((prev) =>
@@ -75,6 +97,7 @@ export function TimerScreen({ settings }: { settings: Settings }) {
       remainingSec: total,
       done: false,
     };
+    setNowMs(Date.now());
     setTimers((prev) => [item, ...prev]);
     setFocusedId(item.id);
     setShowCreator(false);
@@ -100,11 +123,19 @@ export function TimerScreen({ settings }: { settings: Settings }) {
   const pauseTimer = (item: TimerItem) => {
     cancelTimerNotification(item.id).catch(() => {});
     setTimers((prev) =>
-      prev.map((x) => (x.id === item.id ? { ...x, endsAt: null, remainingSec: remainingOf(x) } : x)),
+      prev.map((x) =>
+        x.id === item.id
+          ? // Never pause at 0: resuming would fire instantly + a stray notification.
+            { ...x, endsAt: null, remainingSec: Math.max(1, remainingOf(x)) }
+          : x,
+      ),
     );
   };
 
   const resumeTimer = (item: TimerItem) => {
+    if (item.remainingSec <= 0) return;
+    finishedRef.current.delete(item.id);
+    setNowMs(Date.now());
     scheduleTimerNotification(item.id, item.label, item.remainingSec).catch(() => {});
     setTimers((prev) =>
       prev.map((x) => (x.id === item.id ? { ...x, endsAt: Date.now() + x.remainingSec * 1000 } : x)),
@@ -113,6 +144,17 @@ export function TimerScreen({ settings }: { settings: Settings }) {
 
   const removeTimer = (id: string) => {
     cancelTimerNotification(id).catch(() => {});
+    finishedRef.current.delete(id);
+    const player = playersRef.current.get(id);
+    if (player) {
+      try {
+        player.pause();
+        player.remove();
+      } catch {
+        // already removed
+      }
+      playersRef.current.delete(id);
+    }
     setTimers((prev) => prev.filter((x) => x.id !== id));
     if (focusedId === id) setFocusedId(null);
   };
@@ -322,7 +364,8 @@ export function TimerScreen({ settings }: { settings: Settings }) {
               />
               <ScalePressable
                 onPress={add}
-                style={styles.startCircleBtn}
+                disabled={previewSec <= 0}
+                style={[styles.startCircleBtn, previewSec <= 0 && styles.btnDisabled]}
                 accessibilityLabel="Start timer"
               >
                 <MaterialCommunityIcons name="play" size={24} color={p.onAccent} />
@@ -345,7 +388,10 @@ export function TimerScreen({ settings }: { settings: Settings }) {
               icon="timer-play-outline"
               label={`${min} min`}
               active={false}
-              onPress={() => startTimer(min * 60, label)}
+              onPress={() => {
+                startTimer(min * 60, label);
+                setLabel('');
+              }}
             />
           ))}
         </ScrollView>
@@ -458,11 +504,12 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 5,
       backgroundColor: p.accentSoft,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.accentBorder,
       borderRadius: 999,
-      paddingHorizontal: 14,
-      minHeight: 38,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      minHeight: 44,
     },
     addToggleText: {
       fontSize: 13,
@@ -476,7 +523,7 @@ function makeStyles(p: Palette) {
     /* Hero Timer Card */
     heroCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 24,
       paddingVertical: 26,
@@ -504,8 +551,8 @@ function makeStyles(p: Palette) {
       marginTop: 6,
       backgroundColor: p.surfaceSunken,
       borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 3,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
     },
     heroStatusText: {
       fontSize: 10.5,
@@ -528,18 +575,13 @@ function makeStyles(p: Palette) {
       backgroundColor: p.accent,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: p.accent,
-      shadowOpacity: 0.38,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 6,
     },
     roundSecondaryBtn: {
       width: 56,
       height: 56,
       borderRadius: 28,
       backgroundColor: p.surfaceSunken,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       alignItems: 'center',
       justifyContent: 'center',
@@ -548,7 +590,7 @@ function makeStyles(p: Palette) {
     /* Setup Card */
     setupCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 24,
       padding: 20,
@@ -572,12 +614,13 @@ function makeStyles(p: Palette) {
       fontSize: 40,
       fontWeight: '300',
       color: p.textHero,
-      minWidth: 68,
+      minWidth: 72,
       textAlign: 'center',
-      paddingVertical: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
       backgroundColor: p.surfaceSunken,
       borderRadius: 12,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       ...tabular,
     },
@@ -606,14 +649,15 @@ function makeStyles(p: Palette) {
     },
     compactTimeInput: {
       backgroundColor: p.inputBg,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       borderRadius: 14,
       fontSize: 28,
       fontWeight: '400',
       color: p.textHero,
-      minWidth: 78,
-      paddingVertical: 8,
+      minWidth: 82,
+      paddingHorizontal: 10,
+      paddingVertical: 10,
       textAlign: 'center',
       ...tabular,
     },
@@ -631,7 +675,7 @@ function makeStyles(p: Palette) {
     labelInput: {
       flex: 1,
       backgroundColor: p.inputBg,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       borderRadius: 16,
       paddingHorizontal: 16,
@@ -646,18 +690,17 @@ function makeStyles(p: Palette) {
       backgroundColor: p.accent,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: p.accent,
-      shadowOpacity: 0.35,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 5 },
-      elevation: 5,
+    },
+    btnDisabled: {
+      opacity: 0.4,
     },
 
     /* Presets */
     presetRow: {
       flexDirection: 'row',
-      gap: 8,
+      gap: 10,
       paddingVertical: 2,
+      paddingRight: 4,
     },
     sectionCount: {
       fontSize: 12,
@@ -672,10 +715,11 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 14,
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
-      padding: 16,
+      paddingHorizontal: 18,
+      paddingVertical: 16,
       marginBottom: 10,
       ...cardShadow(p),
     },
@@ -716,7 +760,7 @@ function makeStyles(p: Palette) {
       height: 44,
       borderRadius: 22,
       backgroundColor: p.surfaceSunken,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       alignItems: 'center',
       justifyContent: 'center',

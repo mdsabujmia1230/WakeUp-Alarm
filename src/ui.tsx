@@ -94,10 +94,64 @@ export function ScalePressable({
     }).start();
   };
 
+  // Layout props (flex/margins) must live on the Pressable itself, otherwise
+  // flex:1 buttons (editor Save, date/time pickers, icon choices) shrink to
+  // content width inside a row instead of filling their slot.
+  const flat = (StyleSheet.flatten(style) ?? {}) as ViewStyle;
+  const {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginHorizontal,
+    marginVertical,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginStart,
+    marginEnd,
+  } = flat;
+  const containerStyle: ViewStyle = {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginHorizontal,
+    marginVertical,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginStart,
+    marginEnd,
+  };
+  const innerReset: ViewStyle = {
+    flex: undefined,
+    flexGrow: undefined,
+    flexShrink: undefined,
+    flexBasis: undefined,
+    alignSelf: undefined,
+    margin: undefined,
+    marginHorizontal: undefined,
+    marginVertical: undefined,
+    marginTop: undefined,
+    marginBottom: undefined,
+    marginLeft: undefined,
+    marginRight: undefined,
+    marginStart: undefined,
+    marginEnd: undefined,
+  };
+
   return (
     <Pressable
       {...rest}
       disabled={disabled}
+      style={containerStyle}
       onPressIn={(e) => {
         if (!disabled) animate(scaleTo);
         onPressIn?.(e);
@@ -107,7 +161,9 @@ export function ScalePressable({
         onPressOut?.(e);
       }}
     >
-      <Animated.View style={[style, { transform: [{ scale }] }]}>{children}</Animated.View>
+      <Animated.View style={[style, innerReset, { transform: [{ scale }] }]}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }
@@ -518,10 +574,10 @@ const uiStyles = StyleSheet.create({
     height: 24,
     borderRadius: 12,
     shadowColor: '#000000',
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
     shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    elevation: 1,
   },
   ringContent: {
     alignItems: 'center',
@@ -530,19 +586,21 @@ const uiStyles = StyleSheet.create({
   segmentedTrack: {
     flexDirection: 'row',
     borderRadius: 14,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     padding: 4,
     gap: 4,
   },
   segmentItem: {
     flex: 1,
-    minHeight: 40,
+    minWidth: 0,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
     borderRadius: 10,
-    paddingHorizontal: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   segmentLabel: {
     fontSize: 13.5,
@@ -563,7 +621,7 @@ const uiStyles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -578,11 +636,11 @@ const uiStyles = StyleSheet.create({
     textAlign: 'center',
   },
   emptyAction: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 999,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    minHeight: 44,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    minHeight: 48,
     justifyContent: 'center',
     marginTop: 4,
   },

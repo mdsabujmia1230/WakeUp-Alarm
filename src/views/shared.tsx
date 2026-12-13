@@ -100,9 +100,9 @@ export function cardShadow(p: Palette) {
   return {
     shadowColor: '#000000',
     shadowOpacity: p.shadowOpacity,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: p.isDark ? 2 : 3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   } as const;
 }
 
@@ -185,7 +185,7 @@ export function GroupCard({
         {
           backgroundColor: p.card,
           borderColor: p.border,
-          padding: noPadding ? 0 : 18,
+          padding: noPadding ? 0 : 20,
         },
         cardShadow(p),
       ]}
@@ -261,18 +261,21 @@ export function DayCircles({
   onToggle,
   p,
   dimmed,
+  spread = false,
 }: {
   days: number[];
   onToggle?: (d: number) => void;
   p: Palette;
   dimmed?: boolean;
+  /** Stretch across the full card width (display-only rows). */
+  spread?: boolean;
 }) {
   const interactive = !!onToggle;
   return (
     <View
       style={[
         sharedStyles.dayRow,
-        interactive && sharedStyles.dayRowSpread,
+        (interactive || spread) && sharedStyles.dayRowSpread,
         dimmed && { opacity: 0.45 },
       ]}
     >
@@ -283,7 +286,7 @@ export function DayCircles({
           {
             backgroundColor: active ? p.accent : p.surfaceSunken,
             borderColor: active ? p.accent : p.border,
-            borderWidth: active ? 0 : 1,
+            borderWidth: active ? 0 : StyleSheet.hairlineWidth,
           },
         ];
         const letterStyle = [
@@ -414,7 +417,6 @@ export function EditorFooter({
           sharedStyles.saveBtn,
           {
             backgroundColor: p.accent,
-            shadowColor: p.accent,
           },
         ]}
       >
@@ -437,7 +439,7 @@ export function Fab({ onPress, p, accessibilityLabel = 'Add' }: { onPress: () =>
           sharedStyles.fab,
           {
             backgroundColor: p.accent,
-            shadowColor: p.accent,
+            shadowColor: '#000000',
           },
         ]}
       >
@@ -471,7 +473,7 @@ export function ActionButton({
       style={[
         sharedStyles.actionBtn,
         isPrimary && { backgroundColor: p.accent },
-        isSecondary && { backgroundColor: p.surfaceSunken, borderWidth: 1, borderColor: p.borderStrong },
+        isSecondary && { backgroundColor: p.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: p.borderStrong },
         !isPrimary && !isSecondary && { backgroundColor: 'transparent' },
         disabled && { opacity: 0.45 },
       ]}
@@ -500,8 +502,8 @@ export const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 24,
-    marginBottom: 10,
+    marginTop: 26,
+    marginBottom: 12,
     paddingHorizontal: 2,
   },
   sectionLeft: {
@@ -516,7 +518,7 @@ export const sharedStyles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   groupCard: {
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 22,
     marginBottom: 14,
   },
@@ -524,12 +526,13 @@ export const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   groupHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
+    flexShrink: 1,
   },
   groupTitle: {
     fontSize: 15.5,
@@ -540,15 +543,17 @@ export const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 999,
-    paddingHorizontal: 14,
-    minHeight: 38,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 44,
     justifyContent: 'center',
   },
   chipCompact: {
-    paddingHorizontal: 12,
-    minHeight: 34,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    minHeight: 44,
   },
   chipText: {
     fontSize: 13.5,
@@ -567,16 +572,16 @@ export const sharedStyles = StyleSheet.create({
     gap: 4,
   },
   dayCircleSmall: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dayCircleLarge: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -592,7 +597,8 @@ export const sharedStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
+    minHeight: 56,
   },
   rowTitle: {
     fontSize: 15.5,
@@ -621,7 +627,7 @@ export const sharedStyles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -630,30 +636,28 @@ export const sharedStyles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 14,
+    paddingTop: 14,
+    paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   deleteBtn: {
-    width: 52,
-    height: 52,
+    width: 54,
+    height: 54,
     borderRadius: 16,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   saveBtn: {
     flex: 1,
-    height: 52,
+    minHeight: 54,
     borderRadius: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowOpacity: 0.32,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
   },
   saveBtnText: {
     fontSize: 16,
@@ -671,10 +675,10 @@ export const sharedStyles = StyleSheet.create({
     borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowOpacity: 0.42,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 8,
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
   actionBtn: {
     flexDirection: 'row',
@@ -682,8 +686,9 @@ export const sharedStyles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
     borderRadius: 14,
-    paddingHorizontal: 16,
-    minHeight: 44,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    minHeight: 48,
   },
   actionBtnText: {
     fontSize: 14,

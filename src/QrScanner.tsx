@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import React, { useRef } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ScalePressable } from './ui';
 
@@ -44,8 +44,15 @@ export default function QrScanner({
             <Text style={[styles.hint, { textAlign: 'center' }]}>
               Camera access is required to scan a QR or barcode.
             </Text>
-            <ScalePressable style={styles.btn} onPress={requestPermission}>
-              <Text style={styles.btnText}>Grant camera permission</Text>
+            <ScalePressable
+              style={styles.btn}
+              onPress={() =>
+                permission.canAskAgain ? requestPermission() : Linking.openSettings()
+              }
+            >
+              <Text style={styles.btnText}>
+                {permission.canAskAgain ? 'Grant camera permission' : 'Open settings'}
+              </Text>
             </ScalePressable>
           </View>
         ) : (
@@ -123,7 +130,7 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     backgroundColor: '#1A2130',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -164,7 +171,7 @@ const styles = StyleSheet.create({
     height: 78,
     borderRadius: 39,
     backgroundColor: '#131823',
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -172,8 +179,9 @@ const styles = StyleSheet.create({
   btn: {
     backgroundColor: '#2563eb',
     borderRadius: 14,
-    paddingHorizontal: 22,
-    minHeight: 48,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    minHeight: 52,
     justifyContent: 'center',
   },
   btnText: {
@@ -186,6 +194,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 52,
     marginVertical: 8,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
   },
   cancelText: {
     color: '#F26464',

@@ -102,7 +102,14 @@ export function MyDayScreen({
       const url =
         `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
         `&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto`;
-      const res = await fetch(url);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      let res: Response;
+      try {
+        res = await fetch(url, { signal: controller.signal });
+      } finally {
+        clearTimeout(timeout);
+      }
       if (!res.ok) throw new Error(`Weather service returned ${res.status}`);
       const data = (await res.json()) as {
         current?: { temperature_2m?: number; weather_code?: number };
@@ -143,7 +150,8 @@ export function MyDayScreen({
       const calendars = await Calendar.getCalendarsAsync(Calendar.EntityTypes.EVENT);
       const start = new Date();
       start.setHours(0, 0, 0, 0);
-      const end = new Date(start.getTime() + 24 * 60 * 60_000);
+      const end = new Date(start);
+      end.setDate(end.getDate() + 1);
       const events = await Calendar.getEventsAsync(
         calendars.map((c) => c.id),
         start,
@@ -521,8 +529,8 @@ function makeStyles(p: Palette) {
       gap: 6,
       backgroundColor: p.accentSoft,
       borderRadius: 999,
-      paddingHorizontal: 11,
-      paddingVertical: 5,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
       marginBottom: 10,
     },
     greetingText: {
@@ -570,7 +578,7 @@ function makeStyles(p: Palette) {
     /* Weather Card */
     weatherCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.accentBorder,
       borderRadius: 24,
       padding: 20,
@@ -645,7 +653,7 @@ function makeStyles(p: Palette) {
       height: 88,
       borderRadius: 44,
       backgroundColor: p.accentSoft,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.accentBorder,
       alignItems: 'center',
       justifyContent: 'center',
@@ -660,7 +668,7 @@ function makeStyles(p: Palette) {
     },
     dashCard: {
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
       overflow: 'hidden',
@@ -708,8 +716,8 @@ function makeStyles(p: Palette) {
     countdownBadge: {
       backgroundColor: p.accentSoft,
       borderRadius: 999,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
     },
     countdownText: {
       fontSize: 12,

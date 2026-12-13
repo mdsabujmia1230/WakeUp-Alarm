@@ -123,8 +123,8 @@ export function palette(settings: Settings): Palette {
       textHero: '#FFFFFF',
       muted: '#8D99AE',
       faint: '#67748B',
-      border: 'rgba(255, 255, 255, 0.075)',
-      borderStrong: 'rgba(255, 255, 255, 0.14)',
+      border: 'rgba(255, 255, 255, 0.10)',
+      borderStrong: 'rgba(255, 255, 255, 0.18)',
       accent,
       accentText,
       accentSoft: rgba(accent, 0.15),
@@ -136,22 +136,22 @@ export function palette(settings: Settings): Palette {
       success: '#34D399',
       successSoft: 'rgba(52, 211, 153, 0.14)',
       switchOff: '#252E40',
-      shadowOpacity: 0.4,
+      shadowOpacity: 0.22,
     };
   }
 
   return {
     isDark: false,
-    bg: '#F3F5FA',
+    bg: '#EEF1F7',
     card: '#FFFFFF',
     surfaceElevated: '#FFFFFF',
-    surfaceSunken: '#E8EDF5',
+    surfaceSunken: '#E7ECF4',
     text: '#0F172A',
     textHero: '#090D16',
     muted: '#536179',
     faint: '#8B98AE',
-    border: 'rgba(15, 23, 42, 0.08)',
-    borderStrong: 'rgba(15, 23, 42, 0.16)',
+    border: 'rgba(15, 23, 42, 0.12)',
+    borderStrong: 'rgba(15, 23, 42, 0.20)',
     accent,
     accentText,
     accentSoft: rgba(accent, 0.11),
@@ -163,6 +163,6 @@ export function palette(settings: Settings): Palette {
     success: '#059669',
     successSoft: 'rgba(5, 150, 105, 0.12)',
     switchOff: '#CBD5E1',
-    shadowOpacity: 0.07,
+    shadowOpacity: 0.05,
   };
 }

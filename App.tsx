@@ -32,6 +32,7 @@ import {
   Settings,
   normalizeAlarm,
   normalizeReminder,
+  normalizeSettings,
 } from './src/types';
 
 const ALARMS_KEY = 'alarms-v1';
@@ -51,7 +52,7 @@ const TAB_ICONS: Record<
   Settings: { active: 'cog', inactive: 'cog-outline' },
 };
 
-type Ringing = { alarm: Alarm; snoozeCount: number };
+type Ringing = { alarm: Alarm; snoozeCount: number; wakeUpReRing: boolean };
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Alarm');
@@ -68,54 +69,87 @@ export default function App() {
 
   const persistAlarms = useCallback((next: Alarm[]) => {
     const sorted = [...next].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
+    alarmsRef.current = sorted;
     setAlarms(sorted);
-    AsyncStorage.setItem(ALARMS_KEY, JSON.stringify(sorted));
+    AsyncStorage.setItem(ALARMS_KEY, JSON.stringify(sorted)).catch(() => {});
     syncAlarmSchedules(sorted, settingsRef.current.upcomingNotification).catch(() => {});
   }, []);
 
   const persistReminders = useCallback((next: Reminder[]) => {
     setReminders(next);
-    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(next));
+    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(next)).catch(() => {});
     syncReminderSchedules(next).catch(() => {});
   }, []);
 
   const persistSettings = useCallback((next: Settings) => {
+    const upcomingChanged = settingsRef.current.upcomingNotification !== next.upcomingNotification;
+    settingsRef.current = next;
     setSettings(next);
-    AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-    syncAlarmSchedules(alarmsRef.current, next.upcomingNotification).catch(() => {});
+    AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
+    // Only the upcoming-alert toggle affects schedules; theme/accent changes
+    // must not churn (cancel + recreate) every alarm notification.
+    if (upcomingChanged) {
+      syncAlarmSchedules(alarmsRef.current, next.upcomingNotification).catch(() => {});
+    }
   }, []);
 
-  const openRinging = useCallback((alarmId: string, snoozeCount: number) => {
-    const alarm = alarmsRef.current.find((a) => a.id === alarmId);
-    if (alarm) setRinging({ alarm, snoozeCount });
-  }, []);
+  const openRinging = useCallback(
+    (alarmId: string, snoozeCount: number, wakeUpReRing = false) => {
+      const alarm = alarmsRef.current.find((a) => a.id === alarmId);
+      if (alarm) setRinging({ alarm, snoozeCount, wakeUpReRing });
+    },
+    [],
+  );
 
   useEffect(() => {
     (async () => {
       await ensureChannels();
       await ensureCategory();
+      // Parse each key independently: one corrupt value must not wipe the
+      // others (previously a bad settings blob also dropped every alarm,
+      // and the next save would overwrite the stored alarms for good).
+      const parseList = <T extends { id: string }>(
+        raw: string | null,
+        normalize: (item: T) => T,
+      ): T[] => {
+        try {
+          const parsed: unknown = raw ? JSON.parse(raw) : [];
+          if (!Array.isArray(parsed)) return [];
+          return parsed
+            .filter(
+              (item): item is T =>
+                !!item && typeof item === 'object' && typeof (item as T).id === 'string',
+            )
+            .map(normalize);
+        } catch {
+          return [];
+        }
+      };
       try {
         const [rawAlarms, rawReminders, rawSettings] = await Promise.all([
           AsyncStorage.getItem(ALARMS_KEY),
           AsyncStorage.getItem(REMINDERS_KEY),
           AsyncStorage.getItem(SETTINGS_KEY),
         ]);
-        const parsedAlarms: Alarm[] = rawAlarms
-          ? (JSON.parse(rawAlarms) as Partial<Alarm>[]).map((a) => normalizeAlarm(a as Alarm))
-          : [];
-        const parsedReminders: Reminder[] = rawReminders
-          ? (JSON.parse(rawReminders) as Partial<Reminder>[]).map((r) => normalizeReminder(r as Reminder))
-          : [];
-        const parsedSettings: Settings = rawSettings
-          ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) }
-          : DEFAULT_SETTINGS;
+        const parsedAlarms = parseList<Alarm>(rawAlarms, (a) => normalizeAlarm(a));
+        const parsedReminders = parseList<Reminder>(rawReminders, (r) => normalizeReminder(r));
+        let parsedSettings = normalizeSettings(null);
+        try {
+          parsedSettings = normalizeSettings(rawSettings ? JSON.parse(rawSettings) : null);
+        } catch {
+          // keep defaults (dark theme) for corrupt settings
+        }
+        // Set refs before state so a cold-start notification tap handled
+        // below can already find its alarm.
+        alarmsRef.current = parsedAlarms;
+        settingsRef.current = parsedSettings;
         setAlarms(parsedAlarms);
         setReminders(parsedReminders);
         setSettings(parsedSettings);
         await syncAlarmSchedules(parsedAlarms, parsedSettings.upcomingNotification);
         await syncReminderSchedules(parsedReminders);
       } catch {
-        // corrupted storage: start clean rather than crash
+        // storage unavailable: start clean rather than crash
       }
       setLoaded(true);
     })();
@@ -144,10 +178,12 @@ export default function App() {
       if (actionId === 'snooze') {
         if (alarm && (alarm.maxSnoozes === 0 || snoozeCount < alarm.maxSnoozes)) {
           scheduleSnooze(alarm, snoozeCount + 1).catch(() => {});
+          return;
         }
-        return;
+        // Snooze limit reached: fall through and open the ringing screen
+        // instead of silently dropping the alarm.
       }
-      openRinging(alarmId, snoozeCount);
+      openRinging(alarmId, snoozeCount, data.wakeUpReRing === true);
     };
 
     const received = Notifications.addNotificationReceivedListener((n) => {
@@ -203,8 +239,14 @@ export default function App() {
         <StatusBar style={statusStyle} />
         {tab === 'My Day' && <MyDayScreen alarms={alarms} reminders={reminders} settings={settings} />}
         {tab === 'Alarm' && <AlarmScreen alarms={alarms} settings={settings} onChange={persistAlarms} />}
-        {tab === 'Timer' && <TimerScreen settings={settings} />}
-        {tab === 'Stopwatch' && <StopwatchScreen settings={settings} />}
+        {/* Timer/Stopwatch stay mounted (hidden) so running timers/laps and
+            the timer-finish sound survive tab switches. */}
+        <View style={{ flex: 1, display: tab === 'Timer' ? 'flex' : 'none' }}>
+          <TimerScreen settings={settings} />
+        </View>
+        <View style={{ flex: 1, display: tab === 'Stopwatch' ? 'flex' : 'none' }}>
+          <StopwatchScreen settings={settings} />
+        </View>
         {tab === 'Reminders' && (
           <RemindersScreen reminders={reminders} settings={settings} onChange={persistReminders} />
         )}
@@ -260,7 +302,9 @@ export default function App() {
                 if (ringing.alarm.days.length === 0) {
                   persistAlarms(alarmsRef.current.map((a) => (a.id === ringing.alarm.id ? { ...a, enabled: false } : a)));
                 }
-                scheduleWakeUpCheck(ringing.alarm).catch(() => {});
+                if (!ringing.wakeUpReRing) {
+                  scheduleWakeUpCheck(ringing.alarm).catch(() => {});
+                }
                 setRinging(null);
               }}
             />
@@ -276,13 +320,15 @@ const styles = StyleSheet.create({
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 8,
-    paddingBottom: 6,
-    paddingHorizontal: 4,
+    paddingTop: 6,
+    paddingBottom: 8,
+    paddingHorizontal: 6,
   },
   tab: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 52,
+    paddingHorizontal: 2,
+    paddingVertical: 4,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,

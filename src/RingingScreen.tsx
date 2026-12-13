@@ -120,14 +120,19 @@ export default function RingingScreen({
       clearInterval(clock);
       if (ramp) clearInterval(ramp);
       Vibration.cancel();
-      player?.pause();
-      player?.remove();
+      try {
+        player?.pause();
+        player?.remove();
+      } catch {
+        // player may already be gone
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Shake detection
   const lastShake = useRef(0);
+  const shakesRef = useRef(0);
   useEffect(() => {
     if (!solving || alarm.challengeType !== 'shake') return;
     Accelerometer.setUpdateInterval(100);
@@ -136,17 +141,16 @@ export default function RingingScreen({
       const t = Date.now();
       if (mag > 1.8 && t - lastShake.current > 350) {
         lastShake.current = t;
-        setShakes((s) => {
-          const next = s + 1;
-          if (next >= alarm.shakeCount) setTimeout(onDismiss, 50);
-          return next;
-        });
+        shakesRef.current += 1;
+        setShakes(shakesRef.current);
+        if (shakesRef.current >= alarm.shakeCount) setTimeout(onDismiss, 50);
       }
     });
     return () => sub.remove();
   }, [solving, alarm.challengeType, alarm.shakeCount, onDismiss]);
 
   const submitMath = () => {
+    if (!input.trim()) return;
     if (parseInt(input, 10) === problem.answer) {
       const next = solved + 1;
       setInput('');
@@ -164,7 +168,7 @@ export default function RingingScreen({
   };
 
   const submitPassword = () => {
-    if (input.trim() === passwordTarget) onDismiss();
+    if (input.trim().toUpperCase() === passwordTarget.toUpperCase()) onDismiss();
     else {
       setWrong(true);
       setInput('');
@@ -365,7 +369,7 @@ export default function RingingScreen({
               </View>
 
               {wrong ? (
-                <Text style={styles.challengeError}>Does not match — check capitalization</Text>
+                <Text style={styles.challengeError}>Does not match — try again</Text>
               ) : (
                 <Text style={styles.challengeHint}>Enter the code exactly as shown above</Text>
               )}
@@ -529,10 +533,10 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       justifyContent: 'center',
       shadowColor: p.accent,
-      shadowOpacity: 0.55,
-      shadowRadius: 28,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 12,
+      shadowOpacity: 0.25,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 4,
     },
     label: {
       color: p.accentText,
@@ -573,11 +577,11 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 6,
       backgroundColor: 'rgba(255,255,255,0.05)',
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.08)',
       borderRadius: 999,
       paddingHorizontal: 14,
-      paddingVertical: 6,
+      paddingVertical: 7,
       marginTop: 8,
     },
     metaText: {
@@ -610,7 +614,9 @@ function makeStyles(p: Palette) {
     },
     snoozeBtn: {
       width: '100%',
-      height: 76,
+      minHeight: 76,
+      paddingHorizontal: 24,
+      paddingVertical: 16,
       borderRadius: 38,
       backgroundColor: p.accent,
       flexDirection: 'row',
@@ -618,10 +624,10 @@ function makeStyles(p: Palette) {
       justifyContent: 'center',
       gap: 12,
       shadowColor: p.accent,
-      shadowOpacity: 0.48,
-      shadowRadius: 24,
-      shadowOffset: { width: 0, height: 10 },
-      elevation: 10,
+      shadowOpacity: 0.22,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 3,
     },
     snoozeText: {
       color: p.onAccent,
@@ -631,10 +637,12 @@ function makeStyles(p: Palette) {
     },
     dismissBtn: {
       width: '100%',
-      height: 58,
+      minHeight: 60,
+      paddingHorizontal: 24,
+      paddingVertical: 14,
       borderRadius: 29,
       backgroundColor: '#131926',
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.16)',
       flexDirection: 'row',
       alignItems: 'center',
@@ -663,10 +671,10 @@ function makeStyles(p: Palette) {
     challengeCard: {
       width: '100%',
       backgroundColor: '#111622',
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.1)',
       borderRadius: 24,
-      padding: 22,
+      padding: 24,
       alignItems: 'center',
       gap: 14,
     },
@@ -682,8 +690,8 @@ function makeStyles(p: Palette) {
       gap: 6,
       backgroundColor: p.accentSoft,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
     },
     challengeTagText: {
       color: p.accentText,
@@ -712,7 +720,7 @@ function makeStyles(p: Palette) {
     },
     passwordBox: {
       backgroundColor: '#0A0D14',
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.1)',
       borderRadius: 16,
       paddingHorizontal: 22,
@@ -739,7 +747,7 @@ function makeStyles(p: Palette) {
     answerInput: {
       width: '100%',
       backgroundColor: '#0A0D14',
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: 'rgba(255,255,255,0.16)',
       borderRadius: 16,
       paddingVertical: 15,
@@ -752,7 +760,9 @@ function makeStyles(p: Palette) {
     },
     submitBtn: {
       width: '100%',
-      height: 54,
+      minHeight: 56,
+      paddingHorizontal: 20,
+      paddingVertical: 14,
       borderRadius: 16,
       backgroundColor: p.accent,
       flexDirection: 'row',

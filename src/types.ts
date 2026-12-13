@@ -64,42 +64,72 @@ export const DEFAULT_SETTINGS: Settings = {
 export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const pad = (n: number) => n.toString().padStart(2, '0');
 
+const CHALLENGE_TYPES: ChallengeType[] = ['none', 'math', 'password', 'qr', 'shake'];
+const RINGTONE_IDS: RingtoneId[] = ['alarm', 'bell', 'gentle', 'urgent', 'custom', 'random', 'none'];
+const clampInt = (v: number | undefined, min: number, max: number, fallback: number) =>
+  Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v as number))) : fallback;
+
 export function normalizeAlarm(raw: Partial<Alarm> & { id: string }): Alarm {
   const challengeType: ChallengeType =
-    raw.challengeType ?? (raw.mathChallenge === false ? 'none' : 'math');
+    raw.challengeType && CHALLENGE_TYPES.includes(raw.challengeType)
+      ? raw.challengeType
+      : raw.mathChallenge === false
+        ? 'none'
+        : 'math';
   return {
     id: raw.id,
-    hour: Math.min(23, Math.max(0, raw.hour ?? 7)),
-    minute: Math.min(59, Math.max(0, raw.minute ?? 0)),
-    label: raw.label?.trim() || 'Alarm',
-    days: Array.isArray(raw.days) ? raw.days.filter((d) => d >= 0 && d <= 6) : [1, 2, 3, 4, 5],
+    hour: clampInt(raw.hour, 0, 23, 7),
+    minute: clampInt(raw.minute, 0, 59, 0),
+    label: typeof raw.label === 'string' ? raw.label.trim() || 'Alarm' : 'Alarm',
+    days: Array.isArray(raw.days)
+      ? [...new Set(raw.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort()
+      : [1, 2, 3, 4, 5],
     enabled: raw.enabled ?? true,
     mathChallenge: challengeType === 'math',
-    mathDifficulty: raw.mathDifficulty ?? 1,
-    mathCount: Math.min(5, Math.max(1, raw.mathCount ?? 1)),
-    snoozeIntervalMin: raw.snoozeIntervalMin ?? 5,
-    maxSnoozes: raw.maxSnoozes ?? 3,
+    mathDifficulty: clampInt(raw.mathDifficulty, 1, 3, 1) as 1 | 2 | 3,
+    mathCount: clampInt(raw.mathCount, 1, 5, 1),
+    snoozeIntervalMin: clampInt(raw.snoozeIntervalMin, 1, 60, 5),
+    maxSnoozes: clampInt(raw.maxSnoozes, 0, 20, 3),
     decreasingSnooze: raw.decreasingSnooze ?? true,
     challengeType,
-    password: (raw.password ?? '').slice(0, 10),
-    qrCode: raw.qrCode ?? '',
-    shakeCount: Math.min(50, Math.max(3, raw.shakeCount ?? 10)),
-    ringtone: raw.ringtone ?? 'alarm',
-    customToneUri: raw.customToneUri ?? '',
-    customToneName: raw.customToneName ?? '',
-    wakeUpCheckMin: raw.wakeUpCheckMin ?? 0,
+    password: typeof raw.password === 'string' ? raw.password.slice(0, 10) : '',
+    qrCode: typeof raw.qrCode === 'string' ? raw.qrCode : '',
+    shakeCount: clampInt(raw.shakeCount, 3, 50, 10),
+    ringtone: raw.ringtone && RINGTONE_IDS.includes(raw.ringtone) ? raw.ringtone : 'alarm',
+    customToneUri: typeof raw.customToneUri === 'string' ? raw.customToneUri : '',
+    customToneName: typeof raw.customToneName === 'string' ? raw.customToneName : '',
+    wakeUpCheckMin: clampInt(raw.wakeUpCheckMin, 0, 120, 0),
     quick: raw.quick ?? false,
   };
 }
 
+export function normalizeSettings(raw: Partial<Settings> | null | undefined): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...(raw ?? {}) };
+  return {
+    vibration: s.vibration !== false,
+    gradualVolume: s.gradualVolume !== false,
+    mathDefault: s.mathDefault !== false,
+    snoozeIntervalMin: clampInt(s.snoozeIntervalMin, 1, 60, DEFAULT_SETTINGS.snoozeIntervalMin),
+    maxSnoozes: clampInt(s.maxSnoozes, 0, 20, DEFAULT_SETTINGS.maxSnoozes),
+    onboarded: s.onboarded === true,
+    // Fresh installs (and any corrupt value) default to dark.
+    theme: s.theme === 'light' ? 'light' : 'dark',
+    accent: typeof s.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.accent) ? s.accent : DEFAULT_SETTINGS.accent,
+    upcomingNotification: s.upcomingNotification !== false,
+  };
+}
+
+const REMINDER_REPEATS: ReminderRepeat[] = ['once', 'hourly', 'daily', 'weekly', 'monthly', 'yearly'];
+
 export function normalizeReminder(raw: Partial<Reminder> & { id: string }): Reminder {
+  const date = raw.dateISO ? new Date(raw.dateISO) : null;
   return {
     id: raw.id,
-    title: raw.title?.trim() || 'Reminder',
-    icon: raw.icon || '🔔',
-    dateISO: raw.dateISO || new Date().toISOString(),
-    repeat: raw.repeat ?? 'once',
-    ringtone: raw.ringtone ?? 'bell',
+    title: typeof raw.title === 'string' ? raw.title.trim() || 'Reminder' : 'Reminder',
+    icon: typeof raw.icon === 'string' && raw.icon ? raw.icon : '🔔',
+    dateISO: date && !isNaN(date.getTime()) ? date.toISOString() : new Date().toISOString(),
+    repeat: raw.repeat && REMINDER_REPEATS.includes(raw.repeat) ? raw.repeat : 'once',
+    ringtone: raw.ringtone && RINGTONE_IDS.includes(raw.ringtone) ? raw.ringtone : 'bell',
     enabled: raw.enabled ?? true,
   };
 }
@@ -118,18 +148,48 @@ export function nextFireDate(alarm: Alarm, from = new Date()): Date {
   return d;
 }
 
+/** Add months keeping the anchor day, clamped to the target month's length
+ *  (Jan 31 + 1mo = Feb 28, + 2mo = Mar 31 again — no drift). */
+function addMonthsClamped(base: Date, months: number): Date {
+  const d = new Date(base);
+  const day = base.getDate();
+  d.setDate(1);
+  d.setMonth(base.getMonth() + months);
+  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, lastDay));
+  return d;
+}
+
 export function nextReminderDate(r: Reminder, from = new Date()): Date {
-  let d = new Date(r.dateISO);
-  if (isNaN(d.getTime())) d = new Date();
-  if (d.getTime() > from.getTime()) return d;
-  // advance until future
-  for (let i = 0; i < 10000 && d.getTime() <= from.getTime(); i++) {
-    if (r.repeat === 'hourly') d = new Date(d.getTime() + 3600_000);
-    else if (r.repeat === 'daily') d.setDate(d.getDate() + 1);
-    else if (r.repeat === 'weekly') d.setDate(d.getDate() + 7);
-    else if (r.repeat === 'monthly') d.setMonth(d.getMonth() + 1);
-    else if (r.repeat === 'yearly') d.setFullYear(d.getFullYear() + 1);
-    else break;
+  const base = new Date(r.dateISO);
+  if (isNaN(base.getTime())) return new Date(from.getTime() + 60_000);
+  if (base.getTime() > from.getTime() || r.repeat === 'once') return base;
+
+  if (r.repeat === 'hourly') {
+    const hours = Math.ceil((from.getTime() - base.getTime() + 1) / 3600_000);
+    return new Date(base.getTime() + hours * 3600_000);
+  }
+  if (r.repeat === 'daily' || r.repeat === 'weekly') {
+    const stepDays = r.repeat === 'daily' ? 1 : 7;
+    const d = new Date(base);
+    // Jump close arithmetically, then step (keeps wall-clock time across DST).
+    const approx = Math.floor((from.getTime() - base.getTime()) / (stepDays * 86400_000));
+    if (approx > 0) d.setDate(d.getDate() + approx * stepDays);
+    while (d.getTime() <= from.getTime()) d.setDate(d.getDate() + stepDays);
+    return d;
+  }
+  // monthly / yearly: anchored on the original day-of-month.
+  const stepMonths = r.repeat === 'monthly' ? 1 : 12;
+  let k =
+    Math.floor(
+      ((from.getFullYear() - base.getFullYear()) * 12 + (from.getMonth() - base.getMonth())) /
+        stepMonths,
+    ) - 1;
+  if (k < 0) k = 0;
+  let d = addMonthsClamped(base, k * stepMonths);
+  while (d.getTime() <= from.getTime()) {
+    k += 1;
+    d = addMonthsClamped(base, k * stepMonths);
   }
   return d;
 }

@@ -59,6 +59,7 @@ function ReminderEditor({
   const styles = useMemo(() => makeStyles(p), [p]);
   const [draft, setDraft] = useState<Reminder>(reminder);
   const [picker, setPicker] = useState<'date' | 'time' | null>(null);
+  const [error, setError] = useState('');
 
   const when = useMemo(() => {
     const d = new Date(draft.dateISO);
@@ -170,7 +171,7 @@ function ReminderEditor({
                 <DateTimePicker
                   value={when}
                   mode={picker}
-                  is24Hour
+                  is24Hour={false}
                   themeVariant={settings.theme}
                   display={
                     Platform.OS === 'android'
@@ -184,6 +185,11 @@ function ReminderEditor({
                     if (date) setWhen(date);
                   }}
                 />
+                {Platform.OS === 'ios' && (
+                  <ScalePressable style={styles.pickerDone} onPress={() => setPicker(null)}>
+                    <Text style={styles.pickerDoneText}>Done</Text>
+                  </ScalePressable>
+                )}
               </View>
             )}
 
@@ -236,9 +242,22 @@ function ReminderEditor({
           </GroupCard>
         </ScrollView>
 
+        {!!error && (
+          <View style={styles.errorBox}>
+            <MaterialCommunityIcons name="alert-circle-outline" size={18} color={p.danger} />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        )}
+
         <EditorFooter
           saveLabel={isNew ? 'Create reminder' : 'Save changes'}
-          onSave={() => onSave(normalizeReminder(draft))}
+          onSave={() => {
+            if (draft.repeat === 'once' && when.getTime() <= Date.now()) {
+              setError('That time is in the past — pick a future date and time, or choose a repeat.');
+              return;
+            }
+            onSave(normalizeReminder(draft));
+          }}
           onDelete={!isNew ? onDelete : undefined}
           p={p}
         />
@@ -437,11 +456,11 @@ function makeStyles(p: Palette) {
     },
     countPill: {
       backgroundColor: p.surfaceElevated,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
     },
     countPillText: {
       fontSize: 12,
@@ -457,10 +476,10 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 14,
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 22,
-      paddingHorizontal: 16,
+      paddingHorizontal: 18,
       paddingVertical: 16,
       marginBottom: 12,
       ...cardShadow(p),
@@ -510,15 +529,17 @@ function makeStyles(p: Palette) {
       backgroundColor: p.bg,
     },
     editorScroll: {
-      padding: 20,
-      paddingBottom: 32,
+      paddingHorizontal: 20,
+      paddingTop: 20,
+      paddingBottom: 36,
     },
     input: {
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       borderRadius: 14,
       paddingHorizontal: 16,
-      paddingVertical: 13,
+      paddingVertical: 14,
+      minHeight: 52,
       fontSize: 15.5,
       color: p.text,
       backgroundColor: p.inputBg,
@@ -532,16 +553,16 @@ function makeStyles(p: Palette) {
     },
     iconChoice: {
       flex: 1,
-      minHeight: 62,
+      minHeight: 64,
       borderRadius: 14,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       backgroundColor: p.surfaceSunken,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 4,
-      paddingVertical: 8,
-      paddingHorizontal: 4,
+      paddingVertical: 10,
+      paddingHorizontal: 8,
     },
     iconChoiceLabel: {
       fontSize: 11,
@@ -554,15 +575,16 @@ function makeStyles(p: Palette) {
     },
     dateTimeBtn: {
       flex: 1,
-      minHeight: 48,
+      minHeight: 52,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       borderRadius: 14,
-      paddingHorizontal: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
       backgroundColor: p.inputBg,
     },
     dateTimeBtnText: {
@@ -584,7 +606,43 @@ function makeStyles(p: Palette) {
     chipRow: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      gap: 8,
+      gap: 10,
+    },
+    pickerDone: {
+      alignSelf: 'stretch',
+      minHeight: 48,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: p.border,
+      paddingHorizontal: 20,
+      paddingVertical: 12,
+      marginTop: 8,
+    },
+    pickerDoneText: {
+      fontSize: 15,
+      fontWeight: '600',
+      color: p.accentText,
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: p.dangerSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'rgba(242,100,100,0.3)',
+      borderRadius: 16,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      marginHorizontal: 20,
+      marginBottom: 12,
+    },
+    errorText: {
+      flex: 1,
+      color: p.danger,
+      fontSize: 13.5,
+      fontWeight: '600',
+      lineHeight: 19,
     },
   });
 }

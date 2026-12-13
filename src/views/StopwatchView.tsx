@@ -111,15 +111,15 @@ export function StopwatchScreen({ settings }: { settings: Settings }) {
       <View style={styles.controlsRow}>
         <View style={styles.controlSlot}>
           <ScalePressable
-            disabled={elapsed === 0}
-            onPress={() => elapsed > 0 && setLaps([elapsed, ...laps])}
-            style={[styles.secondaryCircle, elapsed === 0 && styles.btnDisabled]}
+            disabled={!running}
+            onPress={() => running && setLaps([elapsed, ...laps])}
+            style={[styles.secondaryCircle, !running && styles.btnDisabled]}
             accessibilityLabel="Record lap"
           >
             <MaterialCommunityIcons
               name="flag-outline"
               size={22}
-              color={elapsed > 0 ? p.text : p.faint}
+              color={running ? p.text : p.faint}
             />
           </ScalePressable>
           <Text style={styles.controlCaption}>Lap</Text>
@@ -269,11 +269,11 @@ function makeStyles(p: Palette) {
     },
     lapCountPill: {
       backgroundColor: p.surfaceElevated,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
     },
     lapCountText: {
       fontSize: 12,
@@ -309,8 +309,8 @@ function makeStyles(p: Palette) {
       marginTop: 8,
       backgroundColor: p.surfaceSunken,
       borderRadius: 999,
-      paddingHorizontal: 12,
-      paddingVertical: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
     },
     stateText: {
       fontSize: 10.5,
@@ -344,7 +344,7 @@ function makeStyles(p: Palette) {
       height: 62,
       borderRadius: 31,
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.borderStrong,
       alignItems: 'center',
       justifyContent: 'center',
@@ -357,11 +357,6 @@ function makeStyles(p: Palette) {
       backgroundColor: p.accent,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: p.accent,
-      shadowOpacity: 0.42,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 8,
     },
     btnDisabled: {
       opacity: 0.45,
@@ -395,11 +390,11 @@ function makeStyles(p: Palette) {
       alignItems: 'center',
       gap: 10,
       backgroundColor: p.card,
-      borderWidth: 1,
+      borderWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
       borderRadius: 18,
-      paddingHorizontal: 14,
-      paddingVertical: 13,
+      paddingHorizontal: 16,
+      paddingVertical: 14,
       marginBottom: 8,
     },
     lapIndexBadge: {
@@ -430,8 +425,8 @@ function makeStyles(p: Palette) {
     },
     rankTag: {
       borderRadius: 999,
-      paddingHorizontal: 7,
-      paddingVertical: 2,
+      paddingHorizontal: 9,
+      paddingVertical: 3,
     },
     rankTagText: {
       fontSize: 9.5,
