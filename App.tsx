@@ -6,36 +6,70 @@ import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Onboarding from './src/Onboarding';
 import RingingScreen from './src/RingingScreen';
-import { AlarmScreen, SettingsScreen, StopwatchScreen, TimerScreen } from './src/screens';
-import { ensureCategory, ensureChannels, scheduleSnooze, syncAlarmSchedules } from './src/scheduling';
-import { Alarm, DEFAULT_SETTINGS, Settings, normalizeAlarm } from './src/types';
+import {
+  AlarmScreen,
+  MyDayScreen,
+  RemindersScreen,
+  SettingsScreen,
+  StopwatchScreen,
+  TimerScreen,
+} from './src/screens';
+import {
+  cancelWakeUpReRing,
+  ensureCategory,
+  ensureChannels,
+  scheduleSnooze,
+  scheduleWakeUpCheck,
+  syncAlarmSchedules,
+  syncReminderSchedules,
+} from './src/scheduling';
+import { palette } from './src/theme';
+import {
+  Alarm,
+  DEFAULT_SETTINGS,
+  Reminder,
+  Settings,
+  normalizeAlarm,
+  normalizeReminder,
+} from './src/types';
 
 const ALARMS_KEY = 'alarms-v1';
+const REMINDERS_KEY = 'reminders-v1';
 const SETTINGS_KEY = 'settings-v1';
-const TABS = ['Alarm', 'Timer', 'Stopwatch', 'Settings'] as const;
+const TABS = ['My Day', 'Alarm', 'Timer', 'Stopwatch', 'Reminders', 'Settings'] as const;
 
 type Ringing = { alarm: Alarm; snoozeCount: number };
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Alarm');
   const [alarms, setAlarms] = useState<Alarm[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [loaded, setLoaded] = useState(false);
   const [ringing, setRinging] = useState<Ringing | null>(null);
   const [showPermissions, setShowPermissions] = useState(false);
   const alarmsRef = useRef<Alarm[]>([]);
+  const settingsRef = useRef<Settings>(DEFAULT_SETTINGS);
   useEffect(() => { alarmsRef.current = alarms; }, [alarms]);
+  useEffect(() => { settingsRef.current = settings; }, [settings]);
 
   const persistAlarms = useCallback((next: Alarm[]) => {
     const sorted = [...next].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
     setAlarms(sorted);
     AsyncStorage.setItem(ALARMS_KEY, JSON.stringify(sorted));
-    syncAlarmSchedules(sorted).catch(() => {});
+    syncAlarmSchedules(sorted, settingsRef.current.upcomingNotification).catch(() => {});
+  }, []);
+
+  const persistReminders = useCallback((next: Reminder[]) => {
+    setReminders(next);
+    AsyncStorage.setItem(REMINDERS_KEY, JSON.stringify(next));
+    syncReminderSchedules(next).catch(() => {});
   }, []);
 
   const persistSettings = useCallback((next: Settings) => {
     setSettings(next);
     AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
+    syncAlarmSchedules(alarmsRef.current, next.upcomingNotification).catch(() => {});
   }, []);
 
   const openRinging = useCallback((alarmId: string, snoozeCount: number) => {
@@ -43,22 +77,30 @@ export default function App() {
     if (alarm) setRinging({ alarm, snoozeCount });
   }, []);
 
-  // Load persisted state, set up channels/categories, resync schedules.
   useEffect(() => {
     (async () => {
       await ensureChannels();
       await ensureCategory();
       try {
-        const [rawAlarms, rawSettings] = await Promise.all([
+        const [rawAlarms, rawReminders, rawSettings] = await Promise.all([
           AsyncStorage.getItem(ALARMS_KEY),
+          AsyncStorage.getItem(REMINDERS_KEY),
           AsyncStorage.getItem(SETTINGS_KEY),
         ]);
         const parsedAlarms: Alarm[] = rawAlarms
           ? (JSON.parse(rawAlarms) as Partial<Alarm>[]).map((a) => normalizeAlarm(a as Alarm))
           : [];
+        const parsedReminders: Reminder[] = rawReminders
+          ? (JSON.parse(rawReminders) as Partial<Reminder>[]).map((r) => normalizeReminder(r as Reminder))
+          : [];
+        const parsedSettings: Settings = rawSettings
+          ? { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) }
+          : DEFAULT_SETTINGS;
         setAlarms(parsedAlarms);
-        if (rawSettings) setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) });
-        await syncAlarmSchedules(parsedAlarms);
+        setReminders(parsedReminders);
+        setSettings(parsedSettings);
+        await syncAlarmSchedules(parsedAlarms, parsedSettings.upcomingNotification);
+        await syncReminderSchedules(parsedReminders);
       } catch {
         // corrupted storage: start clean rather than crash
       }
@@ -66,20 +108,33 @@ export default function App() {
     })();
   }, []);
 
-  // Alarm fired while app is in foreground, or user tapped the notification /
-  // its Snooze/Dismiss actions, or app was cold-started from a notification.
   useEffect(() => {
     const handleData = (data: Record<string, unknown> | undefined, actionId?: string) => {
-      if (!data || data.kind !== 'alarm' || typeof data.alarmId !== 'string') return;
+      if (!data || typeof data.alarmId !== 'string') return;
+      const alarmId = data.alarmId;
+      const alarm = alarmsRef.current.find((a) => a.id === alarmId);
+      if (data.kind === 'upcoming') {
+        // "Dismiss this alarm" before it rings: turn off once-alarms,
+        // skip today's occurrence for repeat alarms by disabling until
+        // next sync (user can re-enable in the app).
+        if (actionId === 'dismiss-upcoming' && alarm) {
+          persistAlarms(alarmsRef.current.map((a) => (a.id === alarmId ? { ...a, enabled: false } : a)));
+        }
+        return;
+      }
+      if (data.kind === 'wakeup-check') {
+        if (actionId === 'awake') cancelWakeUpReRing(alarmId).catch(() => {});
+        return;
+      }
+      if (data.kind !== 'alarm') return;
       const snoozeCount = typeof data.snoozeCount === 'number' ? data.snoozeCount : 0;
       if (actionId === 'snooze') {
-        const alarm = alarmsRef.current.find((a) => a.id === data.alarmId);
         if (alarm && (alarm.maxSnoozes === 0 || snoozeCount < alarm.maxSnoozes)) {
           scheduleSnooze(alarm, snoozeCount + 1).catch(() => {});
         }
         return;
       }
-      openRinging(data.alarmId, snoozeCount);
+      openRinging(alarmId, snoozeCount);
     };
 
     const received = Notifications.addNotificationReceivedListener((n) => {
@@ -91,7 +146,6 @@ export default function App() {
     });
     const last = Notifications.getLastNotificationResponse();
     if (last) {
-      // Cold start from notification: wait a tick so alarms are loaded.
       const t = setTimeout(
         () => handleData(last.notification.request.content.data, last.actionIdentifier),
         600
@@ -106,15 +160,18 @@ export default function App() {
       received.remove();
       responded.remove();
     };
-  }, [openRinging]);
+  }, [openRinging, persistAlarms]);
 
   if (!loaded) return null;
+
+  const colors = palette(settings);
+  const statusStyle = settings.theme === 'dark' ? 'light' : 'dark';
 
   if (!settings.onboarded || showPermissions) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={styles.container}>
-          <StatusBar style="dark" />
+        <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+          <StatusBar style={statusStyle} />
           <Onboarding
             onDone={() => {
               persistSettings({ ...settings, onboarded: true });
@@ -128,18 +185,24 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.container}>
-        <StatusBar style="dark" />
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+        <StatusBar style={statusStyle} />
+        {tab === 'My Day' && <MyDayScreen alarms={alarms} reminders={reminders} settings={settings} />}
         {tab === 'Alarm' && <AlarmScreen alarms={alarms} settings={settings} onChange={persistAlarms} />}
         {tab === 'Timer' && <TimerScreen settings={settings} />}
-        {tab === 'Stopwatch' && <StopwatchScreen />}
+        {tab === 'Stopwatch' && <StopwatchScreen settings={settings} />}
+        {tab === 'Reminders' && (
+          <RemindersScreen reminders={reminders} settings={settings} onChange={persistReminders} />
+        )}
         {tab === 'Settings' && (
           <SettingsScreen settings={settings} onChange={persistSettings} onOpenPermissions={() => setShowPermissions(true)} />
         )}
-        <View style={styles.tabBar}>
+        <View style={[styles.tabBar, { borderTopColor: colors.border, backgroundColor: colors.bg }]}>
           {TABS.map((t) => (
             <Pressable key={t} style={styles.tab} onPress={() => setTab(t)}>
-              <Text style={[styles.tabText, tab === t && styles.tabActive]}>{t}</Text>
+              <Text style={[styles.tabText, { color: colors.muted }, tab === t && { color: colors.accent, fontWeight: '700' }]}>
+                {t}
+              </Text>
             </Pressable>
           ))}
         </View>
@@ -155,10 +218,10 @@ export default function App() {
                 setRinging(null);
               }}
               onDismiss={() => {
-                // Once-alarms turn themselves off after firing.
                 if (ringing.alarm.days.length === 0) {
                   persistAlarms(alarmsRef.current.map((a) => (a.id === ringing.alarm.id ? { ...a, enabled: false } : a)));
                 }
+                scheduleWakeUpCheck(ringing.alarm).catch(() => {});
                 setRinging(null);
               }}
             />
@@ -170,9 +233,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: '#eee' },
+  container: { flex: 1 },
+  tabBar: { flexDirection: 'row', borderTopWidth: 1 },
   tab: { flex: 1, paddingVertical: 14, alignItems: 'center' },
-  tabText: { color: '#888' },
-  tabActive: { color: '#2563eb', fontWeight: '700' },
+  tabText: { fontSize: 12 },
 });

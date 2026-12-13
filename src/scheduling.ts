@@ -7,7 +7,7 @@ import {
   AndroidNotificationVisibility,
 } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { Alarm, nextFireDate, pad } from './types';
+import { Alarm, Reminder, nextFireDate, nextReminderDate, pad } from './types';
 
 export const ALARM_CHANNEL = 'alarms';
 export const TIMER_CHANNEL = 'timers';
@@ -52,6 +52,12 @@ export async function ensureCategory() {
     { identifier: 'snooze', buttonTitle: 'Snooze', options: { opensAppToForeground: false } },
     { identifier: 'dismiss', buttonTitle: 'Dismiss', options: { opensAppToForeground: true } },
   ]);
+  await Notifications.setNotificationCategoryAsync('upcoming', [
+    { identifier: 'dismiss-upcoming', buttonTitle: 'Dismiss this alarm', options: { opensAppToForeground: false } },
+  ]);
+  await Notifications.setNotificationCategoryAsync('wakeup-check', [
+    { identifier: 'awake', buttonTitle: "I'm awake", options: { opensAppToForeground: false } },
+  ]);
 }
 
 function alarmContent(alarm: Alarm, snoozeCount: number) {
@@ -74,12 +80,12 @@ function alarmContent(alarm: Alarm, snoozeCount: number) {
  * Android uses delivery:'alarmClock' (setAlarmClock) so Doze/OEM battery
  * saving cannot defer it, given the exact-alarm permission.
  */
-export async function syncAlarmSchedules(alarms: Alarm[]) {
+export async function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true) {
   await ensureChannels();
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const n of scheduled) {
     const kind = (n.content.data as { kind?: string } | undefined)?.kind;
-    if (kind === 'alarm') await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    if (kind === 'alarm' || kind === 'upcoming') await Notifications.cancelScheduledNotificationAsync(n.identifier);
   }
   for (const alarm of alarms) {
     if (!alarm.enabled) continue;
@@ -122,6 +128,27 @@ export async function syncAlarmSchedules(alarms: Alarm[]) {
           delivery: 'alarmClock',
         },
       });
+    }
+    // Upcoming-alarm notification 30 min before next fire, with dismiss action.
+    if (upcomingEnabled) {
+      const fire = nextFireDate(alarm);
+      const warnAt = new Date(fire.getTime() - 30 * 60_000);
+      if (warnAt.getTime() > Date.now()) {
+        await Notifications.scheduleNotificationAsync({
+          identifier: `upcoming-${alarm.id}`,
+          content: {
+            title: `Upcoming alarm ${pad(alarm.hour)}:${pad(alarm.minute)}`,
+            body: `${alarm.label} rings in 30 minutes. Dismiss it now if you are already up.`,
+            categoryIdentifier: 'upcoming',
+            data: { kind: 'upcoming', alarmId: alarm.id },
+          },
+          trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: warnAt,
+            channelId: TIMER_CHANNEL,
+          },
+        });
+      }
     }
   }
 }
@@ -167,4 +194,73 @@ export async function scheduleTimerNotification(id: string, label: string, secon
 
 export async function cancelTimerNotification(id: string) {
   await Notifications.cancelScheduledNotificationAsync(`timer-${id}`);
+}
+
+/** Wake-up check: after dismiss, ask "are you awake?" in X minutes.
+ *  If the user taps "I'm awake" we cancel the re-ring; otherwise the
+ *  alarm rings again 2 minutes after the check. */
+export async function scheduleWakeUpCheck(alarm: Alarm) {
+  if (!alarm.wakeUpCheckMin) return;
+  const checkAt = new Date(Date.now() + alarm.wakeUpCheckMin * 60_000);
+  await Notifications.scheduleNotificationAsync({
+    identifier: `wakeup-check-${alarm.id}`,
+    content: {
+      title: 'Wake-up check',
+      body: `Are you awake? Tap "I'm awake" or ${alarm.label} will ring again.`,
+      categoryIdentifier: 'wakeup-check',
+      data: { kind: 'wakeup-check', alarmId: alarm.id },
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: checkAt,
+      channelId: TIMER_CHANNEL,
+    },
+  });
+  await Notifications.scheduleNotificationAsync({
+    identifier: `alarm-${alarm.id}-wakeup-rering`,
+    content: alarmContent(alarm, 0),
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.DATE,
+      date: new Date(checkAt.getTime() + 2 * 60_000),
+      channelId: ALARM_CHANNEL,
+      delivery: 'alarmClock',
+    },
+  });
+}
+
+export async function cancelWakeUpReRing(alarmId: string) {
+  await Notifications.cancelScheduledNotificationAsync(`alarm-${alarmId}-wakeup-rering`);
+  await Notifications.cancelScheduledNotificationAsync(`wakeup-check-${alarmId}`);
+}
+
+/** Reminders: one DATE trigger for next occurrence; resynced on app open
+ *  and whenever reminders change. Hourly/daily use interval triggers. */
+export async function syncReminderSchedules(reminders: Reminder[]) {
+  await ensureChannels();
+  const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+  for (const n of scheduled) {
+    const kind = (n.content.data as { kind?: string } | undefined)?.kind;
+    if (kind === 'reminder') await Notifications.cancelScheduledNotificationAsync(n.identifier);
+  }
+  for (const r of reminders) {
+    if (!r.enabled) continue;
+    const next = nextReminderDate(r);
+    if (r.repeat === 'once' && next.getTime() <= Date.now()) continue;
+    await Notifications.scheduleNotificationAsync({
+      identifier: `reminder-${r.id}`,
+      content: {
+        title: `${r.icon} ${r.title}`,
+        body: 'Reminder from WakeUp Alarm',
+        sound: 'alarm.wav',
+        priority: AndroidNotificationPriority.HIGH,
+        data: { kind: 'reminder', reminderId: r.id },
+      },
+      trigger:
+        r.repeat === 'hourly'
+          ? { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 3600, repeats: true, channelId: TIMER_CHANNEL }
+          : r.repeat === 'daily'
+            ? { type: Notifications.SchedulableTriggerInputTypes.DAILY, hour: next.getHours(), minute: next.getMinutes(), channelId: TIMER_CHANNEL }
+            : { type: Notifications.SchedulableTriggerInputTypes.DATE, date: next, channelId: TIMER_CHANNEL },
+    });
+  }
 }

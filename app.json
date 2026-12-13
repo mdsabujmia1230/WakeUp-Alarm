@@ -5,9 +5,14 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan a QR/barcode to dismiss your alarm",
+        "NSLocationWhenInUseUsageDescription": "Show today's weather on the My Day screen",
+        "NSCalendarsUsageDescription": "Show today's events on the My Day screen"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -26,7 +31,11 @@
         "VIBRATE",
         "WAKE_LOCK",
         "RECEIVE_BOOT_COMPLETED",
-        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "CAMERA",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "READ_CALENDAR"
       ]
     },
     "web": {
@@ -39,7 +48,10 @@
         {
           "color": "#2563eb",
           "sounds": [
-            "./assets/alarm.wav"
+            "./assets/alarm.wav",
+            "./assets/tone-bell.wav",
+            "./assets/tone-gentle.wav",
+            "./assets/tone-urgent.wav"
           ],
           "enableRemoteNotifications": false
         }
@@ -52,7 +64,27 @@
           "enableBackgroundPlayback": true
         }
       ],
-      "./plugins/withAlarmAndroid.js"
+      "./plugins/withAlarmAndroid.js",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan a QR/barcode to dismiss your alarm",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Show today's weather on the My Day screen"
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Show today's events on the My Day screen"
+        }
+      ]
     ]
   }
 }

@@ -1,24 +1,39 @@
 # WakeUp Alarm
 
-Android alarm clock + timer app, inspired by Alarm Clock Xtreme.
-React Native + Expo (SDK 58) + TypeScript. Fully offline — no server, no account.
+Android alarm clock + timer app with the full Alarm Clock Xtreme-style feature set.
+React Native + Expo (SDK 58) + TypeScript. Offline-first — no server, no account.
+The only network call is optional weather on the My Day screen (Open-Meteo, no API key).
 
-## Features (MVP)
-- Alarms: repeat days, labels, on/off, next-fire display
-- Reliable scheduling: exact alarms (`setAlarmClock` delivery), boot rescheduling
-  via expo-notifications, full-screen ringing screen over the lock screen
-- Math challenge to dismiss (Easy/Medium/Hard, 1–5 problems, wrong answer = new problem)
-- Snooze: interval, max count, decreasing interval; Snooze/Dismiss notification actions
-- Gradual volume + vibration while ringing
-- Multiple timers with labels, pause/resume, finish sound + notification
-- Stopwatch with laps and lap splits
+## Features
+- **Alarms**: repeat days, labels, on/off, next-fire display, exact-alarm scheduling
+  (`setAlarmClock` delivery, survives Doze), boot rescheduling, full-screen ringing
+  screen over the lock screen, Snooze/Dismiss notification actions
+- **Dismiss challenges** (per alarm): None, Math (Easy/Medium/Hard, 1–5 problems),
+  Password (your own 2–10 chars, or a random code shown at ring time),
+  QR/barcode (scan a code to save it, scan the same code to dismiss),
+  Shake (shake the phone N times)
+- **Snooze**: interval, max count, decreasing interval
+- **Ringtones**: 4 bundled tones, random tone, your own music file, or vibration only;
+  gradual volume + vibration while ringing; preview in the editor
+- **Quick alarm & Nap**: one-tap alarm in 5/10/15/30/60 min, nap presets 20/30/45/90
+- **Wake-up check**: after dismiss, "Are you awake?" in 5/10/15 min — no reply, it rings again
+- **Upcoming alarm notification**: 30 min before, with "Dismiss this alarm" action
+- **Timers**: multiple, labels, pause/resume, finish sound + notification
+- **Stopwatch**: laps with split times
+- **Reminders**: icon, repeat once/hourly/daily/weekly/monthly/yearly, ringtone
+- **My Day**: today's weather (Open-Meteo + location), today's alarms/reminders,
+  today's calendar events (with permission)
+- **Themes**: light/dark + accent colours, persisted
 - Permissions onboarding: notifications, exact alarms, battery optimisation guidance
-- Settings persisted on device
+
+## Known limits
+- Volume/power-button snooze/dismiss is not possible in Expo without a custom
+  native module — use the on-screen buttons or notification actions.
+- Binary assets (icon, tones in `assets/`) are not in the GitHub snapshot push;
+  copy them from the workspace `assets/` folder if a clone build complains.
 
 ## Run locally (Mac + Android phone)
-
-Prerequisites: Node 20+, Android Studio (SDK + platform tools), USB debugging
-enabled on the phone (or an Android emulator).
+Prerequisites: Node 20+, Android Studio, USB debugging on the phone (or emulator).
 
 ```bash
 git clone https://github.com/mdsabujmia1230/WakeUp-Alarm.git
@@ -27,36 +42,24 @@ npm install
 npx expo run:android
 ```
 
-`expo run:android` builds a development build and installs it on the connected
-phone/emulator. This is required: the app uses native modules
-(datetime picker, notifications, audio) and Android config plugins
-(exact-alarm + full-screen-intent permissions, lock-screen activity flags).
+A development build is required (native modules: camera, sensors, notifications,
+audio, location, calendar). After the first build, JS changes only need
+`npx expo start --dev-client`. Rebuild when native config/plugins change.
 
-After the first build, day-to-day JS changes only need:
-
-```bash
-npx expo start --dev-client
-```
-
-Rebuild (`npx expo run:android`) only when native config/plugins change.
-
-### Expo Go limitations
-Expo Go can preview the UI, but do **not** trust alarm behaviour there:
-exact-alarm permission, full-screen intent, lock-screen ringing, custom
-notification sound/channel and boot rescheduling only work in a development
-or release build. Always test alarms in the dev build on a real phone:
-lock screen, app killed, phone rebooted, battery saver on.
+Expo Go previews UI only — exact alarms, full-screen intent, lock-screen ringing,
+QR scanning reliability and boot rescheduling must be tested in the dev build on
+a real phone: lock screen, app killed, reboot, battery saver, OEM battery settings.
 
 ## Project layout
-- `App.tsx` — root: state, notification listeners, ringing modal, tabs
-- `src/screens.tsx` — Alarm list/editor, Timers, Stopwatch, Settings
-- `src/RingingScreen.tsx` — full-screen ringing UI + math challenge
+- `App.tsx` — root: state, notification listeners/actions, ringing modal, tabs
+- `src/screens.tsx` — My Day, Alarms/editor, Timers, Stopwatch, Reminders, Settings
+- `src/RingingScreen.tsx` — ringing UI + all dismiss challenges
+- `src/QrScanner.tsx` — QR/barcode scanner (expo-camera)
 - `src/Onboarding.tsx` — permissions & reliability onboarding
-- `src/scheduling.ts` — notification channels, alarm/timer scheduling
-- `src/types.ts` — Alarm/Settings types, next-fire calculation
+- `src/scheduling.ts` — channels, alarm/reminder/upcoming/wake-up-check scheduling
+- `src/types.ts` — Alarm/Reminder/Settings types + migration
+- `src/theme.ts`, `src/tones.ts` — palettes/accents, bundled tones
 - `plugins/withAlarmAndroid.js` — Android permissions + lock-screen flags
-- `assets/alarm.wav` — bundled alarm tone; `assets/icon.png` — app icon
 
 ## Future
-- iOS App Store from the same codebase (AlarmKit check needed)
-- QR/password/shake dismiss, reminders, custom music, Bangla UI
+- iOS App Store from the same codebase (AlarmKit check needed), Bangla UI
