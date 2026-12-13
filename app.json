@@ -49,9 +49,9 @@
           "color": "#2563eb",
           "sounds": [
             "./assets/alarm.wav",
-            "./assets/tone-bell.wav",
-            "./assets/tone-gentle.wav",
-            "./assets/tone-urgent.wav"
+            "./assets/tone_bell.wav",
+            "./assets/tone_gentle.wav",
+            "./assets/tone_urgent.wav"
           ],
           "enableRemoteNotifications": false
         }

@@ -2,9 +2,9 @@ import { Alarm, RingtoneId } from './types';
 
 export const BUNDLED_TONES: { id: RingtoneId; name: string; source: number }[] = [
   { id: 'alarm', name: 'Classic Alarm', source: require('../assets/alarm.wav') },
-  { id: 'bell', name: 'Bell', source: require('../assets/tone-bell.wav') },
-  { id: 'gentle', name: 'Gentle Wake', source: require('../assets/tone-gentle.wav') },
-  { id: 'urgent', name: 'Urgent', source: require('../assets/tone-urgent.wav') },
+  { id: 'bell', name: 'Bell', source: require('../assets/tone_bell.wav') },
+  { id: 'gentle', name: 'Gentle Wake', source: require('../assets/tone_gentle.wav') },
+  { id: 'urgent', name: 'Urgent', source: require('../assets/tone_urgent.wav') },
 ];
 
 export const RINGTONE_OPTIONS: { id: RingtoneId; name: string }[] = [
