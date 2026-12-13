@@ -1,3 +1,4 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
@@ -37,6 +38,18 @@ const ALARMS_KEY = 'alarms-v1';
 const REMINDERS_KEY = 'reminders-v1';
 const SETTINGS_KEY = 'settings-v1';
 const TABS = ['My Day', 'Alarm', 'Timer', 'Stopwatch', 'Reminders', 'Settings'] as const;
+
+const TAB_ICONS: Record<
+  (typeof TABS)[number],
+  { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }
+> = {
+  'My Day': { active: 'sunny', inactive: 'sunny-outline' },
+  Alarm: { active: 'alarm', inactive: 'alarm-outline' },
+  Timer: { active: 'timer', inactive: 'timer-outline' },
+  Stopwatch: { active: 'stopwatch', inactive: 'stopwatch-outline' },
+  Reminders: { active: 'notifications', inactive: 'notifications-outline' },
+  Settings: { active: 'settings', inactive: 'settings-outline' },
+};
 
 type Ringing = { alarm: Alarm; snoozeCount: number };
 
@@ -173,6 +186,7 @@ export default function App() {
         <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
           <StatusBar style={statusStyle} />
           <Onboarding
+            settings={settings}
             onDone={() => {
               persistSettings({ ...settings, onboarded: true });
               setShowPermissions(false);
@@ -197,14 +211,30 @@ export default function App() {
         {tab === 'Settings' && (
           <SettingsScreen settings={settings} onChange={persistSettings} onOpenPermissions={() => setShowPermissions(true)} />
         )}
-        <View style={[styles.tabBar, { borderTopColor: colors.border, backgroundColor: colors.bg }]}>
-          {TABS.map((t) => (
-            <Pressable key={t} style={styles.tab} onPress={() => setTab(t)}>
-              <Text style={[styles.tabText, { color: colors.muted }, tab === t && { color: colors.accent, fontWeight: '700' }]}>
-                {t}
-              </Text>
-            </Pressable>
-          ))}
+        <View style={[styles.tabBar, { borderTopColor: colors.border, backgroundColor: colors.card }]}>
+          {TABS.map((t) => {
+            const active = tab === t;
+            return (
+              <Pressable key={t} style={styles.tab} onPress={() => setTab(t)}>
+                <View style={[styles.tabIconPill, active && { backgroundColor: colors.accentSoft }]}>
+                  <Ionicons
+                    name={active ? TAB_ICONS[t].active : TAB_ICONS[t].inactive}
+                    size={22}
+                    color={active ? colors.accent : colors.faint}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: colors.faint },
+                    active && { color: colors.accent, fontWeight: '700' },
+                  ]}
+                >
+                  {t}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <Modal visible={!!ringing} animationType="fade" onRequestClose={() => {}}>
@@ -234,7 +264,14 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  tabBar: { flexDirection: 'row', borderTopWidth: 1 },
-  tab: { flex: 1, paddingVertical: 14, alignItems: 'center' },
-  tabText: { fontSize: 12 },
+  tabBar: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 8, paddingBottom: 8, paddingHorizontal: 4 },
+  tab: { flex: 1, alignItems: 'center', gap: 3 },
+  tabIconPill: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabText: { fontSize: 10.5, fontWeight: '500' },
 });

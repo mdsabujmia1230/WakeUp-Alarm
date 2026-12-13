@@ -1,8 +1,10 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Accelerometer } from 'expo-sensors';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import QrScanner from './QrScanner';
+import { palette } from './theme';
 import { toneSourceFor } from './tones';
 import { Alarm, Settings, pad } from './types';
 
@@ -165,14 +167,61 @@ export default function RingingScreen({
     } else setSolving(true);
   };
 
+  const p = palette(settings);
+  const styles = useMemo(() => makeStyles(p.accent), [p.accent]);
+  const [pulse] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.timing(pulse, { toValue: 1, duration: 1600, useNativeDriver: true }),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const ringStyle = (delay: number) => ({
+    opacity: pulse.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0.5 - delay * 0.18, 0],
+    }),
+    transform: [
+      {
+        scale: pulse.interpolate({
+          inputRange: [0, 1],
+          outputRange: [1 + delay * 0.35, 1.9 + delay * 0.35],
+        }),
+      },
+    ],
+  });
+
+  const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
+  const hour12 = now.getHours() % 12 === 0 ? 12 : now.getHours() % 12;
+  const alarmAmpm = alarm.hour >= 12 ? 'PM' : 'AM';
+  const alarmHour12 = alarm.hour % 12 === 0 ? 12 : alarm.hour % 12;
+
   return (
     <View style={styles.root}>
+      {/* layered glow, darkest at the edges */}
+      <View style={styles.glowOuter} />
+      <View style={styles.glowInner} />
+
+      <View style={styles.bellWrap}>
+        <Animated.View style={[styles.pulseRing, ringStyle(0)]} />
+        <Animated.View style={[styles.pulseRing, ringStyle(1)]} />
+        <View style={styles.bellCircle}>
+          <Ionicons name="alarm" size={40} color="#ffffff" />
+        </View>
+      </View>
+
       <Text style={styles.label}>{alarm.label}</Text>
-      <Text style={styles.time}>
-        {pad(now.getHours())}:{pad(now.getMinutes())}
-      </Text>
+      <View style={styles.timeRow}>
+        <Text style={styles.time}>
+          {hour12}:{pad(now.getMinutes())}
+        </Text>
+        <Text style={styles.ampm}>{ampm}</Text>
+      </View>
       <Text style={styles.meta}>
-        Alarm {pad(alarm.hour)}:{pad(alarm.minute)}
+        Alarm {alarmHour12}:{pad(alarm.minute)} {alarmAmpm}
         {snoozeCount > 0 ? ` · snoozed ${snoozeCount}×` : ''}
       </Text>
       {qrMsg ? <Text style={styles.warn}>{qrMsg}</Text> : null}
@@ -191,7 +240,7 @@ export default function RingingScreen({
             keyboardType="number-pad"
             autoFocus
             placeholder="Answer"
-            placeholderTextColor="#94a3b8"
+            placeholderTextColor="#64748b"
             onSubmitEditing={submitMath}
           />
           <Pressable style={styles.dismissBtn} onPress={submitMath}>
@@ -211,7 +260,7 @@ export default function RingingScreen({
             autoCapitalize="characters"
             autoCorrect={false}
             placeholder="Password"
-            placeholderTextColor="#94a3b8"
+            placeholderTextColor="#64748b"
             onSubmitEditing={submitPassword}
           />
           <Pressable style={styles.dismissBtn} onPress={submitPassword}>
@@ -223,12 +272,21 @@ export default function RingingScreen({
           <Text style={styles.problem}>
             {shakes} / {alarm.shakeCount}
           </Text>
+          <View style={styles.shakeTrack}>
+            <View
+              style={[
+                styles.shakeFill,
+                { width: `${Math.min(100, (shakes / Math.max(1, alarm.shakeCount)) * 100)}%` },
+              ]}
+            />
+          </View>
           <Text style={styles.meta}>Shake your phone to dismiss!</Text>
         </View>
       ) : (
         <View style={styles.buttons}>
           {canSnooze && (
             <Pressable style={styles.snoozeBtn} onPress={onSnooze}>
+              <Ionicons name="moon" size={26} color="#111827" />
               <Text style={styles.snoozeText}>Snooze {nextSnoozeMin} min</Text>
             </Pressable>
           )}
@@ -255,26 +313,132 @@ export default function RingingScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0f172a', alignItems: 'center', justifyContent: 'center', padding: 24 },
-  label: { color: '#93c5fd', fontSize: 22, fontWeight: '600' },
-  time: { color: '#fff', fontSize: 84, fontWeight: '800', marginVertical: 8 },
-  meta: { color: '#94a3b8', fontSize: 15, textAlign: 'center' },
-  warn: { color: '#f87171', fontSize: 15, textAlign: 'center', marginTop: 8 },
-  buttons: { marginTop: 48, width: '100%', gap: 16 },
-  snoozeBtn: { backgroundColor: '#f59e0b', borderRadius: 16, paddingVertical: 28, alignItems: 'center' },
-  snoozeText: { color: '#111827', fontSize: 24, fontWeight: '800' },
-  dismissBtn: { backgroundColor: '#2563eb', borderRadius: 16, paddingVertical: 20, alignItems: 'center', marginTop: 8, width: '100%' },
-  dismissText: { color: '#fff', fontSize: 20, fontWeight: '700' },
-  challenge: { marginTop: 32, width: '100%', alignItems: 'center', gap: 12 },
-  problem: { color: '#fff', fontSize: 44, fontWeight: '800' },
-  answer: {
-    backgroundColor: '#1e293b',
-    color: '#fff',
-    fontSize: 28,
-    textAlign: 'center',
-    borderRadius: 12,
-    paddingVertical: 14,
-    width: '70%',
-  },
-});
+function makeStyles(accent: string) {
+  return StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: '#070b14',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 24,
+      overflow: 'hidden',
+    },
+    glowOuter: {
+      position: 'absolute',
+      width: 560,
+      height: 560,
+      borderRadius: 280,
+      backgroundColor: accent,
+      opacity: 0.14,
+      top: -180,
+    },
+    glowInner: {
+      position: 'absolute',
+      width: 380,
+      height: 380,
+      borderRadius: 190,
+      backgroundColor: accent,
+      opacity: 0.16,
+      top: -90,
+    },
+    bellWrap: { width: 120, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: 26 },
+    pulseRing: {
+      position: 'absolute',
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+      borderWidth: 2,
+      borderColor: accent,
+    },
+    bellCircle: {
+      width: 96,
+      height: 96,
+      borderRadius: 48,
+      backgroundColor: accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: accent,
+      shadowOpacity: 0.6,
+      shadowRadius: 28,
+      shadowOffset: { width: 0, height: 10 },
+      elevation: 12,
+    },
+    label: {
+      color: '#c7d2fe',
+      fontSize: 15,
+      fontWeight: '800',
+      letterSpacing: 2,
+      textTransform: 'uppercase',
+      textAlign: 'center',
+    },
+    timeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginVertical: 6 },
+    time: {
+      color: '#ffffff',
+      fontSize: 96,
+      fontWeight: '800',
+      letterSpacing: -2,
+      fontVariant: ['tabular-nums'],
+    },
+    ampm: { color: accent, fontSize: 28, fontWeight: '800', marginBottom: 20 },
+    meta: { color: '#94a3b8', fontSize: 15, textAlign: 'center' },
+    warn: { color: '#f87171', fontSize: 15, fontWeight: '600', textAlign: 'center', marginTop: 10 },
+    buttons: { marginTop: 52, width: '100%', gap: 16, alignItems: 'center' },
+    snoozeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      backgroundColor: '#f59e0b',
+      borderRadius: 999,
+      paddingVertical: 26,
+      width: '100%',
+      shadowColor: '#f59e0b',
+      shadowOpacity: 0.45,
+      shadowRadius: 22,
+      shadowOffset: { width: 0, height: 10 },
+      elevation: 10,
+    },
+    snoozeText: { color: '#111827', fontSize: 25, fontWeight: '800' },
+    dismissBtn: {
+      backgroundColor: accent,
+      borderRadius: 999,
+      paddingVertical: 19,
+      alignItems: 'center',
+      marginTop: 8,
+      width: '100%',
+    },
+    dismissText: { color: '#ffffff', fontSize: 19, fontWeight: '700' },
+    challenge: {
+      marginTop: 36,
+      width: '100%',
+      alignItems: 'center',
+      gap: 14,
+      backgroundColor: 'rgba(21,28,46,0.85)',
+      borderWidth: 1,
+      borderColor: '#232e47',
+      borderRadius: 24,
+      padding: 24,
+    },
+    problem: { color: '#ffffff', fontSize: 46, fontWeight: '800', letterSpacing: 1 },
+    answer: {
+      backgroundColor: '#0f1524',
+      borderWidth: 1,
+      borderColor: '#2b3752',
+      color: '#ffffff',
+      fontSize: 28,
+      fontWeight: '700',
+      textAlign: 'center',
+      borderRadius: 16,
+      paddingVertical: 15,
+      width: '80%',
+    },
+    shakeTrack: {
+      width: '85%',
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: '#1c2539',
+      overflow: 'hidden',
+    },
+    shakeFill: { height: 10, borderRadius: 5, backgroundColor: accent },
+  });
+}

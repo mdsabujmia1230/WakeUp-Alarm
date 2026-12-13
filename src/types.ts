@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS: Settings = {
   snoozeIntervalMin: 5,
   maxSnoozes: 3,
   onboarded: false,
-  theme: 'light',
+  theme: 'dark',
   accent: '#2563eb',
   upcomingNotification: true,
 };
