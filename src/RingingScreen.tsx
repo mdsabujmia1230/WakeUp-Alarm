@@ -1,12 +1,25 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
 import { Accelerometer } from 'expo-sensors';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  Vibration,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import QrScanner from './QrScanner';
-import { palette } from './theme';
+import { Palette, palette } from './theme';
 import { toneSourceFor } from './tones';
 import { Alarm, Settings, pad } from './types';
+import { CircularProgressRing, MciName, ScalePressable } from './ui';
 
 type Problem = { text: string; answer: number };
 
@@ -59,7 +72,7 @@ export default function RingingScreen({
   const [qrMsg, setQrMsg] = useState('');
   const passwordTarget = useMemo(
     () => (alarm.password ? alarm.password : randomPassword()),
-    [alarm.password]
+    [alarm.password],
   );
 
   const canSnooze = alarm.maxSnoozes === 0 || snoozeCount < alarm.maxSnoozes;
@@ -68,18 +81,19 @@ export default function RingingScreen({
       alarm.decreasingSnooze
         ? Math.max(1, Math.round(alarm.snoozeIntervalMin / (snoozeCount + 1)))
         : alarm.snoozeIntervalMin,
-    [alarm, snoozeCount]
+    [alarm, snoozeCount],
   );
-  const challengeLabel =
+
+  const challengeMeta: { label: string; icon: MciName } =
     alarm.challengeType === 'math'
-      ? 'Dismiss (solve math)'
+      ? { label: 'Dismiss · Solve math', icon: 'calculator-variant-outline' }
       : alarm.challengeType === 'password'
-        ? 'Dismiss (type password)'
+        ? { label: 'Dismiss · Type password', icon: 'lock-outline' }
         : alarm.challengeType === 'qr'
-          ? 'Dismiss (scan QR code)'
+          ? { label: 'Dismiss · Scan QR code', icon: 'qrcode-scan' }
           : alarm.challengeType === 'shake'
-            ? `Dismiss (shake ${alarm.shakeCount}×)`
-            : 'Dismiss';
+            ? { label: `Dismiss · Shake ${alarm.shakeCount}×`, icon: 'vibrate' }
+            : { label: 'Dismiss', icon: 'check-circle-outline' };
 
   // Sound + vibration
   useEffect(() => {
@@ -167,28 +181,54 @@ export default function RingingScreen({
     } else setSolving(true);
   };
 
-  const p = palette(settings);
-  const styles = useMemo(() => makeStyles(p.accent), [p.accent]);
-  const [pulse] = useState(() => new Animated.Value(0));
+  // Ringing screen is always dark atmospheric obsidian with user's accent
+  const p = palette({ ...settings, theme: 'dark' });
+  const styles = useMemo(() => makeStyles(p), [p]);
+
+  // 3 staggered concentric pulsing rings
+  const [rings] = useState(() => [
+    new Animated.Value(0),
+    new Animated.Value(0),
+    new Animated.Value(0),
+  ]);
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.timing(pulse, { toValue: 1, duration: 1600, useNativeDriver: true }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
+    const loops: Animated.CompositeAnimation[] = [];
+    const timers: ReturnType<typeof setTimeout>[] = [];
 
-  const ringStyle = (delay: number) => ({
-    opacity: pulse.interpolate({
-      inputRange: [0, 1],
-      outputRange: [0.5 - delay * 0.18, 0],
+    rings.forEach((val, idx) => {
+      const start = () => {
+        const loop = Animated.loop(
+          Animated.timing(val, {
+            toValue: 1,
+            duration: 2400,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        );
+        loops.push(loop);
+        loop.start();
+      };
+      if (idx === 0) start();
+      else timers.push(setTimeout(start, idx * 800));
+    });
+
+    return () => {
+      timers.forEach(clearTimeout);
+      loops.forEach((l) => l.stop());
+    };
+  }, [rings]);
+
+  const ringAnimStyle = (val: Animated.Value) => ({
+    opacity: val.interpolate({
+      inputRange: [0, 0.15, 1],
+      outputRange: [0, 0.5, 0],
     }),
     transform: [
       {
-        scale: pulse.interpolate({
+        scale: val.interpolate({
           inputRange: [0, 1],
-          outputRange: [1 + delay * 0.35, 1.9 + delay * 0.35],
+          outputRange: [1, 2.35],
         }),
       },
     ],
@@ -200,102 +240,212 @@ export default function RingingScreen({
   const alarmHour12 = alarm.hour % 12 === 0 ? 12 : alarm.hour % 12;
 
   return (
-    <View style={styles.root}>
-      {/* layered glow, darkest at the edges */}
-      <View style={styles.glowOuter} />
-      <View style={styles.glowInner} />
+    <SafeAreaView style={styles.root}>
+      {/* Subtle atmospheric radial halo */}
+      <View pointerEvents="none" style={styles.glowOuter} />
+      <View pointerEvents="none" style={styles.glowInner} />
 
-      <View style={styles.bellWrap}>
-        <Animated.View style={[styles.pulseRing, ringStyle(0)]} />
-        <Animated.View style={[styles.pulseRing, ringStyle(1)]} />
-        <View style={styles.bellCircle}>
-          <Ionicons name="alarm" size={40} color="#ffffff" />
-        </View>
-      </View>
+      <KeyboardAvoidingView
+        style={{ flex: 1, width: '100%' }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            solving && styles.scrollContentSolving,
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Top Visual + Clock */}
+          <View style={styles.heroCenter}>
+            {!solving && (
+              <View style={styles.bellWrap}>
+                {rings.map((val, i) => (
+                  <Animated.View key={i} style={[styles.pulseRing, ringAnimStyle(val)]} />
+                ))}
+                <View style={styles.bellCircle}>
+                  <MaterialCommunityIcons name="alarm" size={38} color={p.onAccent} />
+                </View>
+              </View>
+            )}
 
-      <Text style={styles.label}>{alarm.label}</Text>
-      <View style={styles.timeRow}>
-        <Text style={styles.time}>
-          {hour12}:{pad(now.getMinutes())}
-        </Text>
-        <Text style={styles.ampm}>{ampm}</Text>
-      </View>
-      <Text style={styles.meta}>
-        Alarm {alarmHour12}:{pad(alarm.minute)} {alarmAmpm}
-        {snoozeCount > 0 ? ` · snoozed ${snoozeCount}×` : ''}
-      </Text>
-      {qrMsg ? <Text style={styles.warn}>{qrMsg}</Text> : null}
+            <Text style={styles.label} numberOfLines={2}>
+              {alarm.label}
+            </Text>
 
-      {solving && alarm.challengeType === 'math' ? (
-        <View style={styles.challenge}>
-          <Text style={styles.problem}>{problem.text}</Text>
-          <Text style={styles.meta}>
-            Problem {solved + 1} of {alarm.mathCount}
-            {wrong ? ' · wrong, try this one' : ''}
-          </Text>
-          <TextInput
-            style={styles.answer}
-            value={input}
-            onChangeText={setInput}
-            keyboardType="number-pad"
-            autoFocus
-            placeholder="Answer"
-            placeholderTextColor="#64748b"
-            onSubmitEditing={submitMath}
-          />
-          <Pressable style={styles.dismissBtn} onPress={submitMath}>
-            <Text style={styles.dismissText}>Submit</Text>
-          </Pressable>
-        </View>
-      ) : solving && alarm.challengeType === 'password' ? (
-        <View style={styles.challenge}>
-          <Text style={styles.meta}>Type this exactly to dismiss:</Text>
-          <Text style={styles.problem}>{passwordTarget}</Text>
-          {wrong && <Text style={styles.warn}>Wrong — check capital letters</Text>}
-          <TextInput
-            style={styles.answer}
-            value={input}
-            onChangeText={setInput}
-            autoFocus
-            autoCapitalize="characters"
-            autoCorrect={false}
-            placeholder="Password"
-            placeholderTextColor="#64748b"
-            onSubmitEditing={submitPassword}
-          />
-          <Pressable style={styles.dismissBtn} onPress={submitPassword}>
-            <Text style={styles.dismissText}>Submit</Text>
-          </Pressable>
-        </View>
-      ) : solving && alarm.challengeType === 'shake' ? (
-        <View style={styles.challenge}>
-          <Text style={styles.problem}>
-            {shakes} / {alarm.shakeCount}
-          </Text>
-          <View style={styles.shakeTrack}>
-            <View
-              style={[
-                styles.shakeFill,
-                { width: `${Math.min(100, (shakes / Math.max(1, alarm.shakeCount)) * 100)}%` },
-              ]}
-            />
+            <View style={styles.timeRow}>
+              <Text
+                style={[styles.time, solving && styles.timeCompact]}
+                adjustsFontSizeToFit
+                numberOfLines={1}
+              >
+                {hour12}:{pad(now.getMinutes())}
+              </Text>
+              <Text style={[styles.ampm, solving && styles.ampmCompact]}>{ampm}</Text>
+            </View>
+
+            <View style={styles.metaPill}>
+              <MaterialCommunityIcons name="clock-outline" size={13} color={p.muted} />
+              <Text style={styles.metaText}>
+                Alarm {alarmHour12}:{pad(alarm.minute)} {alarmAmpm}
+                {snoozeCount > 0 ? ` · Snoozed ${snoozeCount}×` : ''}
+              </Text>
+            </View>
+
+            {qrMsg ? (
+              <View style={styles.warnBanner}>
+                <MaterialCommunityIcons name="alert-circle-outline" size={16} color={p.danger} />
+                <Text style={styles.warnText}>{qrMsg}</Text>
+              </View>
+            ) : null}
           </View>
-          <Text style={styles.meta}>Shake your phone to dismiss!</Text>
-        </View>
-      ) : (
-        <View style={styles.buttons}>
-          {canSnooze && (
-            <Pressable style={styles.snoozeBtn} onPress={onSnooze}>
-              <Ionicons name="moon" size={26} color="#111827" />
-              <Text style={styles.snoozeText}>Snooze {nextSnoozeMin} min</Text>
-            </Pressable>
+
+          {/* Bottom Controls or Active Challenge */}
+          {solving && alarm.challengeType === 'math' ? (
+            <View style={styles.challengeCard}>
+              <View style={styles.challengeHeader}>
+                <View style={styles.challengeTag}>
+                  <MaterialCommunityIcons
+                    name="calculator-variant-outline"
+                    size={15}
+                    color={p.accentText}
+                  />
+                  <Text style={styles.challengeTagText}>MATH CHALLENGE</Text>
+                </View>
+                <View style={styles.stepDots}>
+                  {Array.from({ length: alarm.mathCount }, (_, idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.stepDot,
+                        idx < solved && { backgroundColor: p.success },
+                        idx === solved && { backgroundColor: p.accent, width: 18 },
+                      ]}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              <Text style={styles.problemText}>{problem.text}</Text>
+
+              {wrong ? (
+                <Text style={styles.challengeError}>Incorrect — solve the new equation</Text>
+              ) : (
+                <Text style={styles.challengeHint}>
+                  Problem {solved + 1} of {alarm.mathCount}
+                </Text>
+              )}
+
+              <TextInput
+                style={styles.answerInput}
+                value={input}
+                onChangeText={setInput}
+                keyboardType="number-pad"
+                autoFocus
+                placeholder="Type answer"
+                placeholderTextColor={p.faint}
+                onSubmitEditing={submitMath}
+              />
+
+              <ScalePressable style={styles.submitBtn} onPress={submitMath}>
+                <MaterialCommunityIcons name="check" size={20} color={p.onAccent} />
+                <Text style={styles.submitBtnText}>Submit Answer</Text>
+              </ScalePressable>
+            </View>
+          ) : solving && alarm.challengeType === 'password' ? (
+            <View style={styles.challengeCard}>
+              <View style={styles.challengeTag}>
+                <MaterialCommunityIcons name="lock-outline" size={15} color={p.accentText} />
+                <Text style={styles.challengeTagText}>TYPE TO DISMISS</Text>
+              </View>
+
+              <View style={styles.passwordBox}>
+                <Text style={styles.passwordCode}>{passwordTarget}</Text>
+              </View>
+
+              {wrong ? (
+                <Text style={styles.challengeError}>Does not match — check capitalization</Text>
+              ) : (
+                <Text style={styles.challengeHint}>Enter the code exactly as shown above</Text>
+              )}
+
+              <TextInput
+                style={styles.answerInput}
+                value={input}
+                onChangeText={setInput}
+                autoFocus
+                autoCapitalize="characters"
+                autoCorrect={false}
+                placeholder="Enter code"
+                placeholderTextColor={p.faint}
+                onSubmitEditing={submitPassword}
+              />
+
+              <ScalePressable style={styles.submitBtn} onPress={submitPassword}>
+                <MaterialCommunityIcons name="check" size={20} color={p.onAccent} />
+                <Text style={styles.submitBtnText}>Unlock & Dismiss</Text>
+              </ScalePressable>
+            </View>
+          ) : solving && alarm.challengeType === 'shake' ? (
+            <View style={styles.challengeCard}>
+              <View style={styles.challengeTag}>
+                <MaterialCommunityIcons name="vibrate" size={15} color={p.accentText} />
+                <Text style={styles.challengeTagText}>SHAKE CHALLENGE</Text>
+              </View>
+
+              <View style={{ marginVertical: 12 }}>
+                <CircularProgressRing
+                  size={156}
+                  strokeWidth={7}
+                  progress={shakes / Math.max(1, alarm.shakeCount)}
+                  trackColor="#1B2333"
+                  activeColor={p.accent}
+                >
+                  <MaterialCommunityIcons name="vibrate" size={24} color={p.accentText} />
+                  <Text style={styles.shakeCounter}>
+                    {shakes}
+                    <Text style={styles.shakeTotal}> / {alarm.shakeCount}</Text>
+                  </Text>
+                </CircularProgressRing>
+              </View>
+
+              <Text style={styles.challengeHint}>Shake your phone firmly until full</Text>
+            </View>
+          ) : (
+            <View style={styles.actionsWrap}>
+              {canSnooze ? (
+                <ScalePressable
+                  scaleTo={0.96}
+                  style={styles.snoozeBtn}
+                  onPress={onSnooze}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Snooze for ${nextSnoozeMin} minutes`}
+                >
+                  <MaterialCommunityIcons name="alarm-snooze" size={28} color={p.onAccent} />
+                  <Text style={styles.snoozeText}>Snooze {nextSnoozeMin} min</Text>
+                </ScalePressable>
+              ) : (
+                <View style={styles.limitBanner}>
+                  <MaterialCommunityIcons name="alert-circle-outline" size={16} color={p.muted} />
+                  <Text style={styles.limitText}>Snooze limit reached — time to get up</Text>
+                </View>
+              )}
+
+              <ScalePressable
+                scaleTo={0.97}
+                style={styles.dismissBtn}
+                onPress={startDismiss}
+                accessibilityRole="button"
+                accessibilityLabel={challengeMeta.label}
+              >
+                <MaterialCommunityIcons name={challengeMeta.icon} size={20} color="#FFFFFF" />
+                <Text style={styles.dismissText}>{challengeMeta.label}</Text>
+              </ScalePressable>
+            </View>
           )}
-          <Pressable style={styles.dismissBtn} onPress={startDismiss}>
-            <Text style={styles.dismissText}>{challengeLabel}</Text>
-          </Pressable>
-          {!canSnooze && <Text style={styles.meta}>Snooze limit reached — time to get up!</Text>}
-        </View>
-      )}
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {showQr && (
         <QrScanner
@@ -309,136 +459,323 @@ export default function RingingScreen({
           }}
         />
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
-function makeStyles(accent: string) {
+function makeStyles(p: Palette) {
+  const tabular = { fontVariant: ['tabular-nums'] as const };
   return StyleSheet.create({
     root: {
       flex: 1,
-      backgroundColor: '#070b14',
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 24,
+      backgroundColor: '#06080E',
       overflow: 'hidden',
     },
     glowOuter: {
       position: 'absolute',
-      width: 560,
-      height: 560,
-      borderRadius: 280,
-      backgroundColor: accent,
-      opacity: 0.14,
-      top: -180,
+      width: 520,
+      height: 520,
+      borderRadius: 260,
+      backgroundColor: p.accent,
+      opacity: 0.1,
+      top: -190,
+      alignSelf: 'center',
     },
     glowInner: {
       position: 'absolute',
-      width: 380,
-      height: 380,
-      borderRadius: 190,
-      backgroundColor: accent,
-      opacity: 0.16,
-      top: -90,
+      width: 300,
+      height: 300,
+      borderRadius: 150,
+      backgroundColor: p.accent,
+      opacity: 0.14,
+      top: -70,
+      alignSelf: 'center',
     },
-    bellWrap: { width: 120, height: 120, alignItems: 'center', justifyContent: 'center', marginBottom: 26 },
-    pulseRing: {
-      position: 'absolute',
-      width: 96,
-      height: 96,
-      borderRadius: 48,
-      borderWidth: 2,
-      borderColor: accent,
+    scrollContent: {
+      flexGrow: 1,
+      justifyContent: 'space-between',
+      paddingHorizontal: 24,
+      paddingTop: 40,
+      paddingBottom: 32,
     },
-    bellCircle: {
-      width: 96,
-      height: 96,
-      borderRadius: 48,
-      backgroundColor: accent,
+    scrollContentSolving: {
+      justifyContent: 'center',
+      paddingTop: 20,
+      gap: 24,
+    },
+    heroCenter: {
+      alignItems: 'center',
+    },
+    bellWrap: {
+      width: 140,
+      height: 140,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: accent,
-      shadowOpacity: 0.6,
+      marginBottom: 24,
+    },
+    pulseRing: {
+      position: 'absolute',
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      borderWidth: 1.5,
+      borderColor: p.accentText,
+    },
+    bellCircle: {
+      width: 88,
+      height: 88,
+      borderRadius: 44,
+      backgroundColor: p.accent,
+      alignItems: 'center',
+      justifyContent: 'center',
+      shadowColor: p.accent,
+      shadowOpacity: 0.55,
       shadowRadius: 28,
-      shadowOffset: { width: 0, height: 10 },
+      shadowOffset: { width: 0, height: 8 },
       elevation: 12,
     },
     label: {
-      color: '#c7d2fe',
-      fontSize: 15,
-      fontWeight: '800',
-      letterSpacing: 2,
+      color: p.accentText,
+      fontSize: 13,
+      fontWeight: '700',
+      letterSpacing: 2.2,
       textTransform: 'uppercase',
       textAlign: 'center',
+      marginBottom: 4,
     },
-    timeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginVertical: 6 },
+    timeRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      gap: 8,
+    },
     time: {
-      color: '#ffffff',
-      fontSize: 96,
-      fontWeight: '800',
-      letterSpacing: -2,
-      fontVariant: ['tabular-nums'],
+      color: '#FFFFFF',
+      fontSize: 92,
+      fontWeight: '200',
+      letterSpacing: -3.5,
+      ...tabular,
     },
-    ampm: { color: accent, fontSize: 28, fontWeight: '800', marginBottom: 20 },
-    meta: { color: '#94a3b8', fontSize: 15, textAlign: 'center' },
-    warn: { color: '#f87171', fontSize: 15, fontWeight: '600', textAlign: 'center', marginTop: 10 },
-    buttons: { marginTop: 52, width: '100%', gap: 16, alignItems: 'center' },
+    timeCompact: {
+      fontSize: 54,
+      letterSpacing: -2,
+    },
+    ampm: {
+      color: p.accentText,
+      fontSize: 24,
+      fontWeight: '600',
+      letterSpacing: 0.6,
+    },
+    ampmCompact: {
+      fontSize: 17,
+    },
+    metaPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: 'rgba(255,255,255,0.05)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+      borderRadius: 999,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      marginTop: 8,
+    },
+    metaText: {
+      color: p.muted,
+      fontSize: 13,
+      fontWeight: '500',
+      ...tabular,
+    },
+    warnBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: p.dangerSoft,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      marginTop: 14,
+    },
+    warnText: {
+      color: p.danger,
+      fontSize: 13.5,
+      fontWeight: '600',
+    },
+
+    /* Primary Actions */
+    actionsWrap: {
+      width: '100%',
+      gap: 14,
+      marginTop: 32,
+    },
     snoozeBtn: {
+      width: '100%',
+      height: 76,
+      borderRadius: 38,
+      backgroundColor: p.accent,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 12,
-      backgroundColor: '#f59e0b',
-      borderRadius: 999,
-      paddingVertical: 26,
-      width: '100%',
-      shadowColor: '#f59e0b',
-      shadowOpacity: 0.45,
-      shadowRadius: 22,
+      shadowColor: p.accent,
+      shadowOpacity: 0.48,
+      shadowRadius: 24,
       shadowOffset: { width: 0, height: 10 },
       elevation: 10,
     },
-    snoozeText: { color: '#111827', fontSize: 25, fontWeight: '800' },
-    dismissBtn: {
-      backgroundColor: accent,
-      borderRadius: 999,
-      paddingVertical: 19,
-      alignItems: 'center',
-      marginTop: 8,
-      width: '100%',
+    snoozeText: {
+      color: p.onAccent,
+      fontSize: 22,
+      fontWeight: '700',
+      letterSpacing: -0.3,
     },
-    dismissText: { color: '#ffffff', fontSize: 19, fontWeight: '700' },
-    challenge: {
-      marginTop: 36,
+    dismissBtn: {
       width: '100%',
+      height: 58,
+      borderRadius: 29,
+      backgroundColor: '#131926',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+    },
+    dismissText: {
+      color: '#FFFFFF',
+      fontSize: 16.5,
+      fontWeight: '600',
+    },
+    limitBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingVertical: 10,
+    },
+    limitText: {
+      color: p.muted,
+      fontSize: 14,
+      fontWeight: '500',
+    },
+
+    /* Challenge Card */
+    challengeCard: {
+      width: '100%',
+      backgroundColor: '#111622',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.1)',
+      borderRadius: 24,
+      padding: 22,
       alignItems: 'center',
       gap: 14,
-      backgroundColor: 'rgba(21,28,46,0.85)',
-      borderWidth: 1,
-      borderColor: '#232e47',
-      borderRadius: 24,
-      padding: 24,
     },
-    problem: { color: '#ffffff', fontSize: 46, fontWeight: '800', letterSpacing: 1 },
-    answer: {
-      backgroundColor: '#0f1524',
-      borderWidth: 1,
-      borderColor: '#2b3752',
-      color: '#ffffff',
-      fontSize: 28,
+    challengeHeader: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    challengeTag: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: p.accentSoft,
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+    },
+    challengeTagText: {
+      color: p.accentText,
+      fontSize: 11,
       fontWeight: '700',
+      letterSpacing: 1.2,
+    },
+    stepDots: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    stepDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+      backgroundColor: '#253047',
+    },
+    problemText: {
+      color: '#FFFFFF',
+      fontSize: 42,
+      fontWeight: '300',
+      letterSpacing: -0.5,
+      marginTop: 4,
+      ...tabular,
+    },
+    passwordBox: {
+      backgroundColor: '#0A0D14',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.1)',
+      borderRadius: 16,
+      paddingHorizontal: 22,
+      paddingVertical: 14,
+    },
+    passwordCode: {
+      color: '#FFFFFF',
+      fontSize: 30,
+      fontWeight: '600',
+      letterSpacing: 5,
+      ...tabular,
+    },
+    challengeHint: {
+      color: p.muted,
+      fontSize: 13.5,
       textAlign: 'center',
+    },
+    challengeError: {
+      color: p.danger,
+      fontSize: 13.5,
+      fontWeight: '600',
+      textAlign: 'center',
+    },
+    answerInput: {
+      width: '100%',
+      backgroundColor: '#0A0D14',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
       borderRadius: 16,
       paddingVertical: 15,
-      width: '80%',
+      paddingHorizontal: 16,
+      color: '#FFFFFF',
+      fontSize: 24,
+      fontWeight: '600',
+      textAlign: 'center',
+      ...tabular,
     },
-    shakeTrack: {
-      width: '85%',
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: '#1c2539',
-      overflow: 'hidden',
+    submitBtn: {
+      width: '100%',
+      height: 54,
+      borderRadius: 16,
+      backgroundColor: p.accent,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
     },
-    shakeFill: { height: 10, borderRadius: 5, backgroundColor: accent },
+    submitBtnText: {
+      color: p.onAccent,
+      fontSize: 16,
+      fontWeight: '700',
+    },
+    shakeCounter: {
+      color: '#FFFFFF',
+      fontSize: 32,
+      fontWeight: '400',
+      marginTop: 4,
+      ...tabular,
+    },
+    shakeTotal: {
+      color: p.muted,
+      fontSize: 18,
+      fontWeight: '400',
+    },
   });
 }

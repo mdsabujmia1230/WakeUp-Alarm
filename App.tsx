@@ -1,4 +1,4 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { StatusBar } from 'expo-status-bar';
@@ -41,14 +41,14 @@ const TABS = ['My Day', 'Alarm', 'Timer', 'Stopwatch', 'Reminders', 'Settings'] 
 
 const TAB_ICONS: Record<
   (typeof TABS)[number],
-  { active: keyof typeof Ionicons.glyphMap; inactive: keyof typeof Ionicons.glyphMap }
+  { active: keyof typeof MaterialCommunityIcons.glyphMap; inactive: keyof typeof MaterialCommunityIcons.glyphMap }
 > = {
-  'My Day': { active: 'sunny', inactive: 'sunny-outline' },
-  Alarm: { active: 'alarm', inactive: 'alarm-outline' },
-  Timer: { active: 'timer', inactive: 'timer-outline' },
-  Stopwatch: { active: 'stopwatch', inactive: 'stopwatch-outline' },
-  Reminders: { active: 'notifications', inactive: 'notifications-outline' },
-  Settings: { active: 'settings', inactive: 'settings-outline' },
+  'My Day': { active: 'view-dashboard', inactive: 'view-dashboard-outline' },
+  Alarm: { active: 'alarm', inactive: 'alarm' },
+  Timer: { active: 'timer-sand', inactive: 'timer-sand-empty' },
+  Stopwatch: { active: 'timer', inactive: 'timer-outline' },
+  Reminders: { active: 'bell', inactive: 'bell-outline' },
+  Settings: { active: 'cog', inactive: 'cog-outline' },
 };
 
 type Ringing = { alarm: Alarm; snoozeCount: number };
@@ -178,7 +178,7 @@ export default function App() {
   if (!loaded) return null;
 
   const colors = palette(settings);
-  const statusStyle = settings.theme === 'dark' ? 'light' : 'dark';
+  const statusStyle = settings.theme !== 'light' ? 'light' : 'dark';
 
   if (!settings.onboarded || showPermissions) {
     return (
@@ -215,19 +215,28 @@ export default function App() {
           {TABS.map((t) => {
             const active = tab === t;
             return (
-              <Pressable key={t} style={styles.tab} onPress={() => setTab(t)}>
+              <Pressable
+                key={t}
+                style={styles.tab}
+                onPress={() => setTab(t)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
                 <View style={[styles.tabIconPill, active && { backgroundColor: colors.accentSoft }]}>
-                  <Ionicons
+                  <MaterialCommunityIcons
                     name={active ? TAB_ICONS[t].active : TAB_ICONS[t].inactive}
-                    size={22}
-                    color={active ? colors.accent : colors.faint}
+                    size={21}
+                    color={active ? colors.accentText : colors.faint}
                   />
                 </View>
                 <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
                   style={[
                     styles.tabText,
                     { color: colors.faint },
-                    active && { color: colors.accent, fontWeight: '700' },
+                    active && { color: colors.accentText, fontWeight: '600' },
                   ]}
                 >
                   {t}
@@ -264,14 +273,30 @@ export default function App() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  tabBar: { flexDirection: 'row', borderTopWidth: 1, paddingTop: 8, paddingBottom: 8, paddingHorizontal: 4 },
-  tab: { flex: 1, alignItems: 'center', gap: 3 },
+  tabBar: {
+    flexDirection: 'row',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+    paddingBottom: 6,
+    paddingHorizontal: 4,
+  },
+  tab: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
   tabIconPill: {
-    width: 52,
-    height: 30,
-    borderRadius: 15,
+    width: 46,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabText: { fontSize: 10.5, fontWeight: '500' },
+  tabText: {
+    fontSize: 10.5,
+    fontWeight: '500',
+    letterSpacing: 0.1,
+  },
 });

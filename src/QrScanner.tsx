@@ -1,8 +1,9 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import React, { useRef } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScalePressable } from './ui';
 
 export default function QrScanner({
   title,
@@ -26,30 +27,44 @@ export default function QrScanner({
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.hint}>{hint}</Text>
           </View>
-          <Pressable style={styles.closeBtn} onPress={onClose} hitSlop={8}>
-            <Ionicons name="close" size={20} color="#ffffff" />
-          </Pressable>
+          <ScalePressable style={styles.closeBtn} onPress={onClose} hitSlop={6} accessibilityLabel="Close scanner">
+            <MaterialCommunityIcons name="close" size={20} color="#EFF3FA" />
+          </ScalePressable>
         </View>
+
         {!permission ? (
-          <Text style={styles.hint}>Checking camera permission…</Text>
+          <View style={styles.center}>
+            <Text style={styles.hint}>Checking camera permission…</Text>
+          </View>
         ) : !permission.granted ? (
           <View style={styles.center}>
             <View style={styles.cameraIcon}>
-              <Ionicons name="camera-outline" size={36} color="#93a0b8" />
+              <MaterialCommunityIcons name="camera-off-outline" size={34} color="#8D99AE" />
             </View>
             <Text style={[styles.hint, { textAlign: 'center' }]}>
-              Camera permission is needed to scan a QR/barcode.
+              Camera access is required to scan a QR or barcode.
             </Text>
-            <Pressable style={styles.btn} onPress={requestPermission}>
+            <ScalePressable style={styles.btn} onPress={requestPermission}>
               <Text style={styles.btnText}>Grant camera permission</Text>
-            </Pressable>
+            </ScalePressable>
           </View>
         ) : (
           <CameraView
             style={styles.camera}
             facing="back"
             barcodeScannerSettings={{
-              barcodeTypes: ['qr', 'ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'pdf417', 'aztec', 'datamatrix'],
+              barcodeTypes: [
+                'qr',
+                'ean13',
+                'ean8',
+                'upc_a',
+                'upc_e',
+                'code128',
+                'code39',
+                'pdf417',
+                'aztec',
+                'datamatrix',
+              ],
             }}
             onBarcodeScanned={({ data }) => {
               if (doneRef.current) return;
@@ -67,48 +82,114 @@ export default function QrScanner({
             </View>
           </CameraView>
         )}
-        <Pressable style={styles.cancel} onPress={onClose}>
+
+        <ScalePressable style={styles.cancel} onPress={onClose}>
           <Text style={styles.cancelText}>Cancel</Text>
-        </Pressable>
+        </ScalePressable>
       </SafeAreaView>
     </Modal>
   );
 }
 
-const CORNER = 34;
+const CORNER = 32;
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#070b14', padding: 20 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, marginBottom: 18 },
-  title: { color: '#ffffff', fontSize: 24, fontWeight: '800', letterSpacing: -0.3, marginBottom: 6 },
-  hint: { color: '#93a0b8', fontSize: 14.5, lineHeight: 20 },
+  root: {
+    flex: 1,
+    backgroundColor: '#0B0E14',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+    marginBottom: 18,
+  },
+  title: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '600',
+    letterSpacing: -0.4,
+    marginBottom: 4,
+  },
+  hint: {
+    color: '#8D99AE',
+    fontSize: 14,
+    lineHeight: 20,
+  },
   closeBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#1c2539',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#1A2130',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  camera: { flex: 1, borderRadius: 24, overflow: 'hidden' },
-  frameWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  frame: { width: 240, height: 240 },
-  corner: { position: 'absolute', width: CORNER, height: CORNER, borderColor: '#ffffff' },
-  cornerTL: { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 18 },
-  cornerTR: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 18 },
-  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 18 },
-  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 18 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingHorizontal: 24 },
+  camera: {
+    flex: 1,
+    borderRadius: 24,
+    overflow: 'hidden',
+  },
+  frameWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  frame: {
+    width: 236,
+    height: 236,
+  },
+  corner: {
+    position: 'absolute',
+    width: CORNER,
+    height: CORNER,
+    borderColor: '#FFFFFF',
+  },
+  cornerTL: { top: 0, left: 0, borderTopWidth: 3.5, borderLeftWidth: 3.5, borderTopLeftRadius: 16 },
+  cornerTR: { top: 0, right: 0, borderTopWidth: 3.5, borderRightWidth: 3.5, borderTopRightRadius: 16 },
+  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 3.5, borderLeftWidth: 3.5, borderBottomLeftRadius: 16 },
+  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 3.5, borderRightWidth: 3.5, borderBottomRightRadius: 16 },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    paddingHorizontal: 24,
+  },
   cameraIcon: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: '#151c2e',
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: '#131823',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btn: { backgroundColor: '#2563eb', borderRadius: 14, paddingHorizontal: 22, paddingVertical: 14 },
-  btnText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
-  cancel: { alignItems: 'center', paddingVertical: 18 },
-  cancelText: { color: '#f87171', fontSize: 16.5, fontWeight: '700' },
+  btn: {
+    backgroundColor: '#2563eb',
+    borderRadius: 14,
+    paddingHorizontal: 22,
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  btnText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 15,
+  },
+  cancel: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
+    marginVertical: 8,
+  },
+  cancelText: {
+    color: '#F26464',
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
 });
