@@ -387,25 +387,31 @@ class WakeUpAlarmModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WakeUpAlarmNative")
 
-    AsyncFunction("schedule") { id: String, triggerAtMs: Double, label: String, tone: String,
-        customUri: String, vibrate: Boolean, gradual: Boolean, snoozeCount: Int,
-        maxSnoozes: Int, snoozeMinutes: Int, wakeUpReRing: Boolean,
-        repeatDaysCsv: String, hour: Int, minute: Int ->
-      val ctx = appContext.reactContext ?: return@AsyncFunction
+    AsyncFunction("schedule") { spec: Map<String, Any?> ->
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
+      fun str(k: String) = spec[k] as? String ?: ""
+      fun num(k: String) = (spec[k] as? Number)?.toDouble() ?: 0.0
+      fun bool(k: String) = spec[k] as? Boolean ?: false
       AlarmScheduler.schedule(ctx, AlarmSpec(
-        id, triggerAtMs.toLong(), label, tone, customUri, vibrate, gradual,
-        snoozeCount, maxSnoozes, snoozeMinutes, wakeUpReRing, repeatDaysCsv, hour, minute
+        str("id"), num("triggerAtMs").toLong(), str("label"), str("tone"),
+        str("customUri"), bool("vibrate"), bool("gradual"),
+        num("snoozeCount").toInt(), num("maxSnoozes").toInt(),
+        num("snoozeMinutes").toInt(), bool("wakeUpReRing"),
+        str("repeatDaysCsv"), num("hour").toInt(), num("minute").toInt()
       ))
+      null
     }
 
     AsyncFunction("cancel") { id: String ->
       appContext.reactContext?.let { AlarmScheduler.cancel(it, id) }
+      null
     }
 
     AsyncFunction("stopRinging") {
-      val ctx = appContext.reactContext ?: return@AsyncFunction
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
       ctx.stopService(Intent(ctx, AlarmRingService::class.java))
       AlarmStore.clearPending(ctx)
+      null
     }
 
     AsyncFunction("getPendingRing") {
@@ -420,6 +426,7 @@ class WakeUpAlarmModule : Module() {
 
     AsyncFunction("clearPendingRing") {
       appContext.reactContext?.let { AlarmStore.clearPending(it) }
+      null
     }
 
     AsyncFunction("canUseFullScreenIntent") {
@@ -430,7 +437,7 @@ class WakeUpAlarmModule : Module() {
     }
 
     AsyncFunction("openFullScreenIntentSettings") {
-      val ctx = appContext.reactContext ?: return@AsyncFunction
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
       if (Build.VERSION.SDK_INT >= 34) {
         val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
           data = Uri.parse("package:${ctx.packageName}")
@@ -438,6 +445,7 @@ class WakeUpAlarmModule : Module() {
         }
         try { ctx.startActivity(intent) } catch (e: Exception) { }
       }
+      null
     }
 
     AsyncFunction("isIgnoringBatteryOptimizations") {
@@ -447,12 +455,13 @@ class WakeUpAlarmModule : Module() {
     }
 
     AsyncFunction("requestIgnoreBatteryOptimizations") {
-      val ctx = appContext.reactContext ?: return@AsyncFunction
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
       val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
         data = Uri.parse("package:${ctx.packageName}")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       try { ctx.startActivity(intent) } catch (e: Exception) { }
+      null
     }
 
     AsyncFunction("hasExactAlarmPermission") {

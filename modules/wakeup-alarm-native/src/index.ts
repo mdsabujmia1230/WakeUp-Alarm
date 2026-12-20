@@ -9,12 +9,12 @@ export type PendingRing = {
 };
 
 type NativeModule = {
-  schedule: (
-    id: string, triggerAtMs: number, label: string, tone: string, customUri: string,
-    vibrate: boolean, gradual: boolean, snoozeCount: number, maxSnoozes: number,
-    snoozeMinutes: number, wakeUpReRing: boolean, repeatDaysCsv: string,
-    hour: number, minute: number,
-  ) => Promise<void>;
+  schedule: (spec: {
+    id: string; triggerAtMs: number; label: string; tone: string; customUri: string;
+    vibrate: boolean; gradual: boolean; snoozeCount: number; maxSnoozes: number;
+    snoozeMinutes: number; wakeUpReRing: boolean; repeatDaysCsv: string;
+    hour: number; minute: number;
+  }) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   stopRinging: () => Promise<void>;
   getPendingRing: () => Promise<PendingRing | null>;

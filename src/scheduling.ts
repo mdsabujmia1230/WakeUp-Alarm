@@ -175,24 +175,24 @@ async function nativeSchedule(
   const tone = alarm.ringtone === 'random'
     ? (['alarm', 'bell', 'gentle', 'urgent'] as const)[Math.floor(Math.random() * 4)]
     : alarm.ringtone;
-  await nativeAlarm.schedule(
-    opts.wakeUpReRing ? `${alarm.id}-wakeup-rering` : alarm.id,
-    opts.at.getTime(),
-    alarm.label,
+  await nativeAlarm.schedule({
+    id: opts.wakeUpReRing ? `${alarm.id}-wakeup-rering` : alarm.id,
+    triggerAtMs: opts.at.getTime(),
+    label: alarm.label,
     tone,
-    alarm.ringtone === 'custom' ? alarm.customToneUri : '',
-    settings?.vibration ?? true,
-    settings?.gradualVolume ?? true,
-    opts.snoozeCount,
-    alarm.maxSnoozes,
-    alarm.decreasingSnooze
+    customUri: alarm.ringtone === 'custom' ? alarm.customToneUri : '',
+    vibrate: settings?.vibration ?? true,
+    gradual: settings?.gradualVolume ?? true,
+    snoozeCount: opts.snoozeCount,
+    maxSnoozes: alarm.maxSnoozes,
+    snoozeMinutes: alarm.decreasingSnooze
       ? Math.max(1, Math.round(alarm.snoozeIntervalMin / (opts.snoozeCount + 1)))
       : alarm.snoozeIntervalMin,
-    opts.wakeUpReRing ?? false,
-    opts.repeat ? alarm.days.join(',') : '',
-    alarm.hour,
-    alarm.minute,
-  );
+    wakeUpReRing: opts.wakeUpReRing ?? false,
+    repeatDaysCsv: opts.repeat ? alarm.days.join(',') : '',
+    hour: alarm.hour,
+    minute: alarm.minute,
+  });
   return true;
 }
 
