@@ -2,6 +2,7 @@ import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import * as Notifications from 'expo-notifications';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { nativeAlarm } from '../modules/wakeup-alarm-native/src';
 import { ensureChannels } from './scheduling';
 import { Palette, palette } from './theme';
 import { Settings } from './types';
@@ -13,6 +14,8 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
   const styles = useMemo(() => makeStyles(p), [p]);
   const [notifGranted, setNotifGranted] = useState<boolean | null>(null);
   const [exactGranted, setExactGranted] = useState<boolean | null>(null);
+  const [fullScreenGranted, setFullScreenGranted] = useState<boolean | null>(null);
+  const [batteryOk, setBatteryOk] = useState<boolean | null>(null);
 
   const refresh = useCallback(async () => {
     await ensureChannels();
@@ -22,6 +25,13 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
       const e = await Notifications.getExactAlarmPermissionsAsync();
       setExactGranted(e.granted);
     } else setExactGranted(true);
+    if (nativeAlarm) {
+      setFullScreenGranted(await nativeAlarm.canUseFullScreenIntent().catch(() => true));
+      setBatteryOk(await nativeAlarm.isIgnoringBatteryOptimizations().catch(() => false));
+    } else {
+      setFullScreenGranted(true);
+      setBatteryOk(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -151,16 +161,41 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
         )}
 
         {stepCard(
-          'battery-charging-high',
+          'fullscreen',
           'STEP 3',
+          'Full-screen alarm',
+          fullScreenGranted,
+          'Lets the ringing screen appear over the lock screen. Without this, the alarm only shows as a notification. Android may open system settings — allow “Full-screen notifications” for WakeUp Alarm, then return.',
+          Platform.OS === 'android' && !fullScreenGranted
+            ? {
+                label: 'Allow full-screen alarm',
+                onPress: async () => {
+                  await nativeAlarm?.openFullScreenIntentSettings().catch(() => {});
+                  refresh();
+                },
+              }
+            : undefined,
+        )}
+
+        {stepCard(
+          'battery-charging-high',
+          'STEP 4',
           'Battery optimisation',
-          undefined,
-          'Some devices (Xiaomi, Samsung, Oppo) restrict background apps. In Settings → Apps → WakeUp Alarm → Battery, choose “Unrestricted” and enable lock-screen alerts if prompted.',
-          {
-            label: 'Open app settings',
-            onPress: () => Linking.openSettings(),
-            secondary: true,
-          },
+          batteryOk,
+          'Some devices (Xiaomi, Samsung, Oppo) restrict background apps and delay alarms. Allow WakeUp Alarm to run unrestricted, then also check Settings → Apps → WakeUp Alarm → Battery → “Unrestricted”.',
+          Platform.OS === 'android' && !batteryOk
+            ? {
+                label: 'Allow unrestricted battery',
+                onPress: async () => {
+                  await nativeAlarm?.requestIgnoreBatteryOptimizations().catch(() => {});
+                  refresh();
+                },
+              }
+            : {
+                label: 'Open app settings',
+                onPress: () => Linking.openSettings(),
+                secondary: true,
+              },
         )}
 
         <ScalePressable style={styles.doneBtn} onPress={onDone}>

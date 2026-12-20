@@ -7,10 +7,11 @@ import {
   AndroidNotificationVisibility,
 } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { Alarm, Reminder, RingtoneId, nextFireDate, nextReminderDate, pad } from './types';
+import { nativeAlarm } from '../modules/wakeup-alarm-native/src';
+import { Alarm, Reminder, RingtoneId, Settings, nextFireDate, nextReminderDate, pad } from './types';
 
-export const ALARM_CHANNEL = 'alarms';
-export const TIMER_CHANNEL = 'timers';
+export const ALARM_CHANNEL = 'alarms-v2';
+export const TIMER_CHANNEL = 'timers-v2';
 
 /**
  * All scheduling mutations run through one queue. Without it, a resync
@@ -19,6 +20,7 @@ export const TIMER_CHANNEL = 'timers';
  * cancel each other's freshly scheduled alarms.
  */
 let queue: Promise<unknown> = Promise.resolve();
+let seenNativeIds = new Set<string>();
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn, fn);
   queue = run.catch(() => {});
@@ -72,7 +74,7 @@ function toneFile(ringtone: RingtoneId): string | null {
 }
 
 /** Android plays the channel's sound, so each tone needs its own channel. */
-function channelFor(prefix: 'alarms' | 'reminders', ringtone: RingtoneId): string {
+function channelFor(prefix: 'alarms-v2' | 'reminders-v2', ringtone: RingtoneId): string {
   if (ringtone === 'none') return `${prefix}-silent`;
   if (ringtone === 'bell' || ringtone === 'gentle' || ringtone === 'urgent') {
     return `${prefix}-${ringtone}`;
@@ -103,7 +105,7 @@ export async function ensureChannels() {
       bypassDnd: true,
       audioAttributes: alarmAudio,
     });
-    await Notifications.setNotificationChannelAsync(`reminders${v.suffix}`, {
+    await Notifications.setNotificationChannelAsync(`reminders-v2${v.suffix}`, {
       name: `Reminders${v.label}`,
       importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 300, 200, 300],
@@ -159,9 +161,58 @@ function alarmContent(alarm: Alarm, snoozeCount: number, wakeUpReRing = false) {
  * a setting). Snoozes of disabled/deleted alarms and wake-up re-rings of
  * deleted alarms are cleaned up explicitly.
  */
-export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true) {
+
+/** Native alarm path (Android): AlarmManager.setAlarmClock + full-screen
+ *  intent + looping ring service. expo-notifications cannot set a
+ *  full-screen intent, so its notification never launched the ringing
+ *  screen by itself — the alarm only appeared when the app was opened. */
+async function nativeSchedule(
+  alarm: Alarm,
+  settings: Settings | undefined,
+  opts: { at: Date; snoozeCount: number; wakeUpReRing?: boolean; repeat: boolean },
+): Promise<boolean> {
+  if (!nativeAlarm) return false;
+  const tone = alarm.ringtone === 'random'
+    ? (['alarm', 'bell', 'gentle', 'urgent'] as const)[Math.floor(Math.random() * 4)]
+    : alarm.ringtone;
+  await nativeAlarm.schedule(
+    opts.wakeUpReRing ? `${alarm.id}-wakeup-rering` : alarm.id,
+    opts.at.getTime(),
+    alarm.label,
+    tone,
+    alarm.ringtone === 'custom' ? alarm.customToneUri : '',
+    settings?.vibration ?? true,
+    settings?.gradualVolume ?? true,
+    opts.snoozeCount,
+    alarm.maxSnoozes,
+    alarm.decreasingSnooze
+      ? Math.max(1, Math.round(alarm.snoozeIntervalMin / (opts.snoozeCount + 1)))
+      : alarm.snoozeIntervalMin,
+    opts.wakeUpReRing ?? false,
+    opts.repeat ? alarm.days.join(',') : '',
+    alarm.hour,
+    alarm.minute,
+  );
+  return true;
+}
+
+export async function stopNativeRinging() {
+  await nativeAlarm?.stopRinging().catch(() => {});
+}
+
+export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true, settings?: Settings) {
   return enqueue(async () => {
     await ensureChannels();
+    // Cancel native alarms deleted since last sync (deletion only happens
+    // in-app, so tracking ids seen this session is sufficient).
+    const currentIds = new Set(alarms.map((a) => a.id));
+    for (const seenId of seenNativeIds) {
+      if (!currentIds.has(seenId)) {
+        await nativeAlarm?.cancel(seenId).catch(() => {});
+        await nativeAlarm?.cancel(`${seenId}-wakeup-rering`).catch(() => {});
+      }
+    }
+    seenNativeIds = currentIds;
     const byId = new Map(alarms.map((a) => [a.id, a]));
     const scheduled = await Notifications.getAllScheduledNotificationsAsync();
     for (const n of scheduled) {
@@ -186,9 +237,39 @@ export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true) {
       }
     }
     for (const alarm of alarms) {
-      if (!alarm.enabled) continue;
+      if (!alarm.enabled) {
+        await nativeAlarm?.cancel(alarm.id).catch(() => {});
+        continue;
+      }
+      // Native exact alarm at next occurrence (repeat re-arms natively).
+      const usedNative = await nativeSchedule(alarm, settings, {
+        at: nextFireDate(alarm), snoozeCount: 0, repeat: alarm.days.length > 0,
+      }).catch(() => false);
+      if (usedNative) {
+        if (upcomingEnabled) {
+          const fire = nextFireDate(alarm);
+          const warnAt = new Date(fire.getTime() - 30 * 60_000);
+          if (warnAt.getTime() > Date.now()) {
+            await Notifications.scheduleNotificationAsync({
+              identifier: `upcoming-${alarm.id}`,
+              content: {
+                title: `Upcoming alarm ${pad(alarm.hour)}:${pad(alarm.minute)}`,
+                body: `${alarm.label} rings in 30 minutes. Dismiss it now if you are already up.`,
+                categoryIdentifier: 'upcoming',
+                data: { kind: 'upcoming', alarmId: alarm.id },
+              },
+              trigger: {
+                type: Notifications.SchedulableTriggerInputTypes.DATE,
+                date: warnAt,
+                channelId: TIMER_CHANNEL,
+              },
+            });
+          }
+        }
+        continue;
+      }
       const content = alarmContent(alarm, 0);
-      const channelId = channelFor('alarms', alarm.ringtone);
+      const channelId = channelFor('alarms-v2', alarm.ringtone);
       if (alarm.days.length === 7) {
         await Notifications.scheduleNotificationAsync({
           identifier: `alarm-${alarm.id}-daily`,
@@ -258,20 +339,24 @@ export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true) {
  * snooze (1 for the first), matching what the ringing screen displays:
  * decreasing snooze gives base, base/2, base/3, … (min 1 minute).
  */
-export function scheduleSnooze(alarm: Alarm, snoozeCount: number) {
+export function scheduleSnooze(alarm: Alarm, snoozeCount: number, settings?: Settings) {
   return enqueue(async () => {
     const base = alarm.snoozeIntervalMin;
     const minutes = alarm.decreasingSnooze
       ? Math.max(1, Math.round(base / Math.max(1, snoozeCount)))
       : base;
     const date = new Date(Date.now() + minutes * 60_000);
+    const usedNative = await nativeSchedule(alarm, settings, {
+      at: date, snoozeCount, repeat: alarm.days.length > 0,
+    }).catch(() => false);
+    if (usedNative) return minutes;
     await Notifications.scheduleNotificationAsync({
       identifier: `alarm-${alarm.id}-snooze-${snoozeCount}`,
       content: alarmContent(alarm, snoozeCount),
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date,
-        channelId: channelFor('alarms', alarm.ringtone),
+        channelId: channelFor('alarms-v2', alarm.ringtone),
         delivery: 'alarmClock',
       },
     });
@@ -307,7 +392,7 @@ export function cancelTimerNotification(id: string) {
 /** Wake-up check: after dismiss, ask "are you awake?" in X minutes.
  *  If the user taps "I'm awake" we cancel the re-ring; otherwise the
  *  alarm rings again 2 minutes after the check. */
-export function scheduleWakeUpCheck(alarm: Alarm) {
+export function scheduleWakeUpCheck(alarm: Alarm, settings?: Settings) {
   return enqueue(async () => {
     if (!alarm.wakeUpCheckMin) return;
     const checkAt = new Date(Date.now() + alarm.wakeUpCheckMin * 60_000);
@@ -325,13 +410,18 @@ export function scheduleWakeUpCheck(alarm: Alarm) {
         channelId: TIMER_CHANNEL,
       },
     });
+    const usedNative = await nativeSchedule(alarm, settings, {
+      at: new Date(checkAt.getTime() + 2 * 60_000),
+      snoozeCount: 0, wakeUpReRing: true, repeat: false,
+    }).catch(() => false);
+    if (usedNative) return;
     await Notifications.scheduleNotificationAsync({
       identifier: `alarm-${alarm.id}-wakeup-rering`,
       content: alarmContent(alarm, 0, true),
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: new Date(checkAt.getTime() + 2 * 60_000),
-        channelId: channelFor('alarms', alarm.ringtone),
+        channelId: channelFor('alarms-v2', alarm.ringtone),
         delivery: 'alarmClock',
       },
     });
@@ -340,6 +430,7 @@ export function scheduleWakeUpCheck(alarm: Alarm) {
 
 export function cancelWakeUpReRing(alarmId: string) {
   return enqueue(async () => {
+    await nativeAlarm?.cancel(`${alarmId}-wakeup-rering`).catch(() => {});
     await Notifications.cancelScheduledNotificationAsync(`alarm-${alarmId}-wakeup-rering`);
     await Notifications.cancelScheduledNotificationAsync(`wakeup-check-${alarmId}`);
     // Also clear the already-delivered check notification from the tray.
@@ -373,7 +464,7 @@ export function syncReminderSchedules(reminders: Reminder[]) {
         priority: AndroidNotificationPriority.HIGH,
         data: { kind: 'reminder', reminderId: r.id },
       };
-      const channelId = channelFor('reminders', r.ringtone);
+      const channelId = channelFor('reminders-v2', r.ringtone);
       if (r.repeat === 'daily') {
         await Notifications.scheduleNotificationAsync({
           identifier: `reminder-${r.id}`,

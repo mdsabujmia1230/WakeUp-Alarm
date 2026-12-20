@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { nativeAlarm } from './modules/wakeup-alarm-native/src';
 import Onboarding from './src/Onboarding';
 import RingingScreen from './src/RingingScreen';
 import {
@@ -22,6 +23,7 @@ import {
   scheduleSnooze,
   scheduleWakeUpCheck,
   syncAlarmSchedules,
+  stopNativeRinging,
   syncReminderSchedules,
 } from './src/scheduling';
 import { palette } from './src/theme';
@@ -52,7 +54,7 @@ const TAB_ICONS: Record<
   Settings: { active: 'cog', inactive: 'cog-outline' },
 };
 
-type Ringing = { alarm: Alarm; snoozeCount: number; wakeUpReRing: boolean };
+type Ringing = { alarm: Alarm; snoozeCount: number; wakeUpReRing: boolean; native?: boolean };
 
 export default function App() {
   const [tab, setTab] = useState<(typeof TABS)[number]>('Alarm');
@@ -72,7 +74,7 @@ export default function App() {
     alarmsRef.current = sorted;
     setAlarms(sorted);
     AsyncStorage.setItem(ALARMS_KEY, JSON.stringify(sorted)).catch(() => {});
-    syncAlarmSchedules(sorted, settingsRef.current.upcomingNotification).catch(() => {});
+    syncAlarmSchedules(sorted, settingsRef.current.upcomingNotification, settingsRef.current).catch(() => {});
   }, []);
 
   const persistReminders = useCallback((next: Reminder[]) => {
@@ -82,14 +84,17 @@ export default function App() {
   }, []);
 
   const persistSettings = useCallback((next: Settings) => {
-    const upcomingChanged = settingsRef.current.upcomingNotification !== next.upcomingNotification;
+    const upcomingChanged =
+      settingsRef.current.upcomingNotification !== next.upcomingNotification ||
+      settingsRef.current.vibration !== next.vibration ||
+      settingsRef.current.gradualVolume !== next.gradualVolume;
     settingsRef.current = next;
     setSettings(next);
     AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(next)).catch(() => {});
     // Only the upcoming-alert toggle affects schedules; theme/accent changes
     // must not churn (cancel + recreate) every alarm notification.
     if (upcomingChanged) {
-      syncAlarmSchedules(alarmsRef.current, next.upcomingNotification).catch(() => {});
+      syncAlarmSchedules(alarmsRef.current, next.upcomingNotification, next).catch(() => {});
     }
   }, []);
 
@@ -146,7 +151,7 @@ export default function App() {
         setAlarms(parsedAlarms);
         setReminders(parsedReminders);
         setSettings(parsedSettings);
-        await syncAlarmSchedules(parsedAlarms, parsedSettings.upcomingNotification);
+        await syncAlarmSchedules(parsedAlarms, parsedSettings.upcomingNotification, parsedSettings);
         await syncReminderSchedules(parsedReminders);
       } catch {
         // storage unavailable: start clean rather than crash
@@ -177,7 +182,7 @@ export default function App() {
       const snoozeCount = typeof data.snoozeCount === 'number' ? data.snoozeCount : 0;
       if (actionId === 'snooze') {
         if (alarm && (alarm.maxSnoozes === 0 || snoozeCount < alarm.maxSnoozes)) {
-          scheduleSnooze(alarm, snoozeCount + 1).catch(() => {});
+          scheduleSnooze(alarm, snoozeCount + 1, settingsRef.current).catch(() => {});
           return;
         }
         // Snooze limit reached: fall through and open the ringing screen
@@ -210,6 +215,37 @@ export default function App() {
       responded.remove();
     };
   }, [openRinging, persistAlarms]);
+
+
+  // Native alarm fired (full-screen intent / background): the receiver
+  // stores a pending ring; poll for it so the ringing screen opens even
+  // when the app was already running or just cold-started over lock screen.
+  useEffect(() => {
+    const native = nativeAlarm;
+    if (!native) return;
+    let stopped = false;
+    const check = async () => {
+      const pending = await native.getPendingRing().catch(() => null);
+      if (stopped || !pending) return;
+      const alarm = alarmsRef.current.find((a) => a.id === pending.alarmId);
+      if (!alarm) {
+        await native.clearPendingRing().catch(() => {});
+        return;
+      }
+      await native.clearPendingRing().catch(() => {});
+      setRinging((cur) =>
+        cur && cur.alarm.id === alarm.id
+          ? cur
+          : { alarm, snoozeCount: pending.snoozeCount, wakeUpReRing: pending.wakeUpReRing, native: true },
+      );
+    };
+    check();
+    const interval = setInterval(check, 1500);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    return () => { stopped = true; clearInterval(interval); sub.remove(); };
+  }, [loaded]);
 
   if (!loaded) return null;
 
@@ -294,16 +330,19 @@ export default function App() {
               alarm={ringing.alarm}
               settings={settings}
               snoozeCount={ringing.snoozeCount}
+              nativeRinging={ringing.native}
               onSnooze={async () => {
-                await scheduleSnooze(ringing.alarm, ringing.snoozeCount + 1).catch(() => {});
+                await stopNativeRinging();
+                await scheduleSnooze(ringing.alarm, ringing.snoozeCount + 1, settings).catch(() => {});
                 setRinging(null);
               }}
               onDismiss={() => {
+                stopNativeRinging().catch(() => {});
                 if (ringing.alarm.days.length === 0) {
                   persistAlarms(alarmsRef.current.map((a) => (a.id === ringing.alarm.id ? { ...a, enabled: false } : a)));
                 }
                 if (!ringing.wakeUpReRing) {
-                  scheduleWakeUpCheck(ringing.alarm).catch(() => {});
+                  scheduleWakeUpCheck(ringing.alarm, settings).catch(() => {});
                 }
                 setRinging(null);
               }}

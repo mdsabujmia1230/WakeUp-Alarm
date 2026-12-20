@@ -52,12 +52,14 @@ export default function RingingScreen({
   alarm,
   settings,
   snoozeCount,
+  nativeRinging,
   onSnooze,
   onDismiss,
 }: {
   alarm: Alarm;
   settings: Settings;
   snoozeCount: number;
+  nativeRinging?: boolean;
   onSnooze: () => void;
   onDismiss: () => void;
 }) {
@@ -98,18 +100,19 @@ export default function RingingScreen({
   // Sound + vibration
   useEffect(() => {
     const clock = setInterval(() => setNow(new Date()), 1000);
+    if (nativeRinging) return () => clearInterval(clock);
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' }).catch(() => {});
     const source = toneSourceFor(alarm);
     const player = source ? createAudioPlayer(source) : null;
     let ramp: ReturnType<typeof setInterval> | undefined;
     if (player) {
       player.loop = true;
-      player.volume = settings.gradualVolume ? 0.15 : 1;
+      player.volume = settings.gradualVolume ? 0.4 : 1;
       player.play();
-      let vol = settings.gradualVolume ? 0.15 : 1;
+      let vol = settings.gradualVolume ? 0.4 : 1;
       if (settings.gradualVolume) {
         ramp = setInterval(() => {
-          vol = Math.min(1, vol + 0.085);
+          vol = Math.min(1, vol + 0.075);
           player.volume = vol;
           if (vol >= 1 && ramp) clearInterval(ramp);
         }, 1000);
