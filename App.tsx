@@ -234,11 +234,19 @@ export default function App() {
       // yet, and clearing destroyed the only record of the ringing alarm
       // (ringing screen never showed inside the app). Pending is cleared
       // by stopRinging() on snooze/dismiss.
-      if (!alarm) return;
+      // If the alarm record is gone (deleted/quick), still show a ringing
+      // screen with a working Dismiss — never leave sound unstoppable.
+      const effective: Alarm = alarm ?? {
+        ...normalizeAlarm({ id: baseId } as Alarm),
+        label: pending.label || 'Alarm',
+        enabled: true,
+        challengeType: 'none',
+        mathChallenge: false,
+      };
       setRinging((cur) =>
-        cur && cur.alarm.id === alarm.id
+        cur && cur.alarm.id === effective.id
           ? cur
-          : { alarm, snoozeCount: pending.snoozeCount, wakeUpReRing: pending.wakeUpReRing, native: true },
+          : { alarm: effective, snoozeCount: pending.snoozeCount, wakeUpReRing: pending.wakeUpReRing, native: true },
       );
     };
     check();

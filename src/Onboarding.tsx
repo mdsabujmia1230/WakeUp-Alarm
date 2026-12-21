@@ -132,7 +132,10 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
                 label: 'Allow notifications',
                 onPress: async () => {
                   await ensureChannels();
-                  await Notifications.requestPermissionsAsync();
+                  const res = await Notifications.requestPermissionsAsync();
+                  if (!res.granted && !res.canAskAgain) {
+                    await nativeAlarm?.openNotificationSettings().catch(() => Linking.openSettings());
+                  }
                   refresh();
                 },
               }
@@ -198,10 +201,45 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
               },
         )}
 
-        <ScalePressable style={styles.doneBtn} onPress={onDone}>
-          <MaterialCommunityIcons name="check" size={20} color={p.onAccent} />
-          <Text style={styles.doneText}>Start using WakeUp Alarm</Text>
-        </ScalePressable>
+        {(() => {
+          const blocked = notifGranted === false || exactGranted === false || fullScreenGranted === false;
+          return (
+            <>
+              {blocked ? (
+                <Text style={[styles.footerNote, { color: p.danger, marginTop: 22 }]}>
+                  Alarm notification dekhate hole uporer Required permission gulo lagbei.
+                  Permission chara alarm bajbe kintu notification / Dismiss button asbe na.
+                </Text>
+              ) : null}
+              <ScalePressable
+                style={[styles.doneBtn, blocked && { opacity: 0.45 }]}
+                onPress={blocked ? undefined : onDone}
+              >
+                <MaterialCommunityIcons name="check" size={20} color={p.onAccent} />
+                <Text style={styles.doneText}>
+                  {blocked ? 'Age permission gulo dao' : 'Start using WakeUp Alarm'}
+                </Text>
+              </ScalePressable>
+            </>
+          );
+        })()}
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>realme / Oppo / Xiaomi phone?</Text>
+          <Text style={styles.body}>
+            Ei phone gulo background app block kore. Settings → Apps → WakeUp Alarm-e giye:{'\n'}
+            1. Notifications → Allow + Lock screen notifications ON{ '\n'}
+            2. Battery → Allow background activity / Don’t optimize{ '\n'}
+            3. Auto-launch / Allow auto-launch thakle ON koro{ '\n'}
+            4. Pop-up / display over other apps permission thakle Allow koro
+          </Text>
+          <ScalePressable
+            style={[styles.cardBtn, styles.cardBtnSecondary]}
+            onPress={() => Linking.openSettings()}
+          >
+            <Text style={[styles.cardBtnText, { color: p.text }]}>Open app settings</Text>
+          </ScalePressable>
+        </View>
 
         <Text style={styles.footerNote}>
           You can review these anytime in Settings → Permissions & reliability.

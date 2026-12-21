@@ -1,6 +1,14 @@
 import { requireNativeModule } from 'expo';
 import { Platform } from 'react-native';
 
+export type AlarmDiagnostics = {
+  versionName: string; versionCode: number; sdkInt: number; device: string;
+  notificationsEnabled: boolean; postNotificationsGranted: boolean;
+  channelImportance: number; canFullScreen: boolean; exactAlarm: boolean;
+  batteryUnrestricted: boolean; pendingRingId: string; nextAlarmMs: number;
+  ringLog: string;
+};
+
 export type PendingRing = {
   alarmId: string;
   snoozeCount: number;
@@ -24,6 +32,8 @@ type NativeModule = {
   isIgnoringBatteryOptimizations: () => Promise<boolean>;
   requestIgnoreBatteryOptimizations: () => Promise<void>;
   hasExactAlarmPermission: () => Promise<boolean>;
+  getDiagnostics: () => Promise<AlarmDiagnostics | null>;
+  openNotificationSettings: () => Promise<void>;
 };
 
 let native: NativeModule | null = null;

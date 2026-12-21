@@ -41,3 +41,22 @@ Ideal alarm app must-haves, checked in code. ✅ code-verified · 🔧 fixed thi
 3. Snooze from notification → rings again after snooze minutes.
 4. Alarm +2 min → swipe-kill app → lock → must still ring; Dismiss from notification stops it.
 5. Open app while ringing → ringing screen with working dismiss.
+
+## v1.0.2 (2026-12-21) — realme C55, Android 15, realme UI 6.0
+Sabuj: alarm rang on time, NO notification, nothing in app, uninstall to stop.
+- [x] Onboarding hard gate: cannot finish until Notifications + Exact alarm +
+      Full-screen granted (Android 14/15: USE_FULL_SCREEN_INTENT only auto-granted
+      to calling/alarm-category apps; others grant via
+      ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT — onboarding Step 3 opens it and
+      re-checks canUseFullScreenIntent on return).
+- [x] Receiver logs fire event: notifEnabled, posted (activeNotifications check),
+      canUseFullScreenIntent — visible in Settings → Diagnostics → Last ring log.
+- [x] If notification disabled/not posted: direct activity launch attempt +
+      ring auto-stops in 2 min (10 min cap otherwise). Never ring unstoppable.
+- [x] JS ringing screen shows even if alarm record missing (synthetic, no challenge).
+- [x] Settings → Diagnostics: version 1.0.2, device, permission statuses,
+      channel importance, next alarm, pending ring, ring log. Screenshot-able.
+- [x] Channel v4 (fresh importance), notification title shows v1.0.2.
+- [ ] realme UI 6 manual steps (user): Notifications Allow + Lock screen ON,
+      Battery → Allow background activity / Don't optimize, Auto-launch ON.
+- [ ] Real-device verdict pending Sabuj test.

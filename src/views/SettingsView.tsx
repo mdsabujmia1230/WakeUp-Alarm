@@ -1,5 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
-import React, { useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
+import { AlarmDiagnostics, nativeAlarm } from '../../modules/wakeup-alarm-native/src';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ACCENTS, Palette, palette } from '../theme';
 import { Settings } from '../types';
@@ -25,6 +27,15 @@ export function SettingsScreen({
 }) {
   const p = palette(settings);
   const styles = useMemo(() => makeStyles(p), [p]);
+  const [diag, setDiag] = useState<AlarmDiagnostics | null>(null);
+  const refreshDiag = useCallback(() => {
+    nativeAlarm?.getDiagnostics().then(setDiag).catch(() => setDiag(null));
+  }, []);
+  useEffect(() => {
+    refreshDiag();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') refreshDiag(); });
+    return () => sub.remove();
+  }, [refreshDiag]);
 
   const behaviourRows: [MciName, string, string, boolean, (v: boolean) => void][] = [
     [
@@ -168,8 +179,45 @@ export function SettingsScreen({
           <MaterialCommunityIcons name="chevron-right" size={22} color={p.faint} />
         </ScalePressable>
 
+        {/* Diagnostics: screenshot this if an alarm misbehaves */}
+        <SectionLabel title="Diagnostics" icon="stethoscope" p={p} />
+        <GroupCard p={p}>
+          {diag ? (
+            <>
+              {([
+                ['App version', `${diag.versionName} (${diag.versionCode})`, diag.versionName === '1.0.2'],
+                ['Device', `${diag.device} · Android API ${diag.sdkInt}`, true],
+                ['Notifications', diag.notificationsEnabled && diag.postNotificationsGranted ? 'Allowed' : 'BLOCKED', diag.notificationsEnabled && diag.postNotificationsGranted],
+                ['Alarm channel importance', String(diag.channelImportance) + ' (4=high)', diag.channelImportance >= 4],
+                ['Exact alarm', diag.exactAlarm ? 'Allowed' : 'BLOCKED', diag.exactAlarm],
+                ['Full-screen alarm', diag.canFullScreen ? 'Allowed' : 'BLOCKED', diag.canFullScreen],
+                ['Battery unrestricted', diag.batteryUnrestricted ? 'Yes' : 'No — realme may block', diag.batteryUnrestricted],
+                ['Next alarm', diag.nextAlarmMs ? new Date(diag.nextAlarmMs).toLocaleString() : 'None scheduled', diag.nextAlarmMs > 0],
+                ['Pending ring', diag.pendingRingId || 'None', true],
+              ] as [string, string, boolean][]).map(([k, v, ok]) => (
+                <View key={k} style={styles.diagRow}>
+                  <MaterialCommunityIcons name={ok ? 'check-circle' : 'alert-circle'} size={17} color={ok ? p.success : p.danger} />
+                  <Text style={styles.diagKey}>{k}</Text>
+                  <Text style={[styles.diagVal, !ok && { color: p.danger }]}>{v}</Text>
+                </View>
+              ))}
+              <Text style={[styles.subLabel, { marginTop: 16 }]}>LAST RING LOG</Text>
+              <Text style={styles.diagLog}>{diag.ringLog || 'No ring events yet. Set a test alarm in 2 minutes.'}</Text>
+              <Text style={[styles.body, { marginTop: 12 }]}>
+                realme phone: Settings → Apps → WakeUp Alarm → Notifications Allow + Lock screen ON,
+                Battery → Allow background activity, Auto-launch ON (thakle).
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.body}>Native diagnostics unavailable (Expo Go / old build).</Text>
+          )}
+          <ScalePressable style={styles.diagBtn} onPress={refreshDiag}>
+            <Text style={styles.diagBtnText}>Refresh diagnostics</Text>
+          </ScalePressable>
+        </GroupCard>
+
         <Text style={styles.footerNote}>
-          WakeUp Alarm runs offline. Weather on My Day uses Open-Meteo.
+          WakeUp Alarm v1.0.2 · runs offline. Weather on My Day uses Open-Meteo.
         </Text>
       </ScrollView>
     </ScreenFadeIn>
@@ -248,6 +296,13 @@ function makeStyles(p: Palette) {
       color: p.muted,
       marginTop: 2,
     },
+    diagRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 5 },
+    diagKey: { flex: 1, fontSize: 13.5, color: p.muted },
+    diagVal: { fontSize: 13.5, fontWeight: '600', color: p.text, maxWidth: '52%', textAlign: 'right' },
+    diagLog: { fontSize: 12, lineHeight: 17, color: p.text, fontFamily: 'monospace' },
+    diagBtn: { marginTop: 16, minHeight: 46, borderRadius: 14, backgroundColor: p.surfaceSunken, borderWidth: StyleSheet.hairlineWidth, borderColor: p.borderStrong, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+    diagBtnText: { fontSize: 14, fontWeight: '600', color: p.text },
+    body: { color: p.muted, fontSize: 13.5, lineHeight: 20 },
     footerNote: {
       fontSize: 12.5,
       lineHeight: 18,

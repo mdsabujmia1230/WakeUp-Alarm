@@ -32,7 +32,8 @@ import org.json.JSONObject
 import java.util.Calendar
 
 private const val PREFS = "wakeup_alarm_native"
-private const val CHANNEL_ID = "alarm-ring-v3"
+private const val CHANNEL_ID = "alarm-ring-v4"
+private const val APP_VERSION = "1.0.2"
 private const val NOTIF_ID = 42001
 
 data class AlarmSpec(
@@ -100,6 +101,18 @@ object AlarmStore {
   fun clearPending(ctx: Context) {
     prefs(ctx).edit().remove("pending").apply()
   }
+
+  fun log(ctx: Context, event: String) {
+    try {
+      val fmt = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+      val line = fmt.format(java.util.Date()) + " " + event
+      val prev = prefs(ctx).getString("ringlog", "") ?: ""
+      val lines = (prev.split("\n").filter { it.isNotBlank() } + line).takeLast(8)
+      prefs(ctx).edit().putString("ringlog", lines.joinToString("\n")).apply()
+    } catch (e: Exception) { }
+  }
+
+  fun ringLog(ctx: Context): String = prefs(ctx).getString("ringlog", "") ?: ""
 }
 
 object AlarmScheduler {
@@ -180,7 +193,8 @@ fun ensureAlarmChannel(ctx: Context) {
     // Sound + vibration come from the ring service (looping, ramped),
     // so the notification itself stays silent to avoid doubling.
     setSound(null, null)
-    enableVibration(false)
+    enableVibration(true)
+    vibrationPattern = longArrayOf(0, 600, 300, 600)
   }
   nm.createNotificationChannel(channel)
 }
@@ -196,8 +210,8 @@ fun buildRingNotification(ctx: Context, spec: AlarmSpec): Notification {
   )
   val builder = NotificationCompat.Builder(ctx, CHANNEL_ID)
     .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-    .setContentTitle(spec.label.ifBlank { "Alarm" })
-    .setContentText("Alarm ringing — tap to open")
+    .setContentTitle("⏰ " + spec.label.ifBlank { "Alarm" })
+    .setContentText("WakeUp Alarm v$APP_VERSION ringing — tap to open, or Dismiss")
     .setCategory(NotificationCompat.CATEGORY_ALARM)
     .setPriority(NotificationCompat.PRIORITY_MAX)
     .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -244,10 +258,29 @@ class AlarmReceiver : BroadcastReceiver() {
     // the foreground-service notification: if starting the service was
     // blocked/threw on the device, no notification ever appeared and the
     // ringing alarm could not be stopped from outside the app.
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val notifEnabled = nm.areNotificationsEnabled()
+    var posted = false
     try {
-      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
       nm.notify(NOTIF_ID, buildRingNotification(context, spec))
+      posted = nm.activeNotifications.any { it.id == NOTIF_ID }
     } catch (e: Exception) { }
+    AlarmStore.log(context, "fire id=${spec.id} notifEnabled=$notifEnabled posted=$posted fullScreen=${if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true}")
+    if (!notifEnabled || !posted) {
+      // No visible notification = no stop path. Try launching the app
+      // directly; setAlarmClock receivers are exempt from most background
+      // activity launch restrictions. Service also auto-stops sooner.
+      try {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)?.apply {
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+          putExtra("ringing", true)
+        }
+        if (launch != null) context.startActivity(launch)
+        AlarmStore.log(context, "direct activity launch attempted")
+      } catch (e: Exception) {
+        AlarmStore.log(context, "direct launch failed: ${e.javaClass.simpleName}")
+      }
+    }
     val service = Intent(context, AlarmRingService::class.java).apply {
       putExtra("spec", spec.toJson())
     }
@@ -255,6 +288,7 @@ class AlarmReceiver : BroadcastReceiver() {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(service)
       else context.startService(service)
     } catch (e: Exception) {
+      AlarmStore.log(context, "service start failed: ${e.javaClass.simpleName}")
       // Notification above stays visible with Snooze/Dismiss actions.
     }
   }
@@ -263,6 +297,7 @@ class AlarmReceiver : BroadcastReceiver() {
 class AlarmActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val spec = intent.getStringExtra("spec")?.let(AlarmSpec::fromJson) ?: return
+    AlarmStore.log(context, "action ${intent.action?.substringAfterLast('.')} id=${spec.id}")
     context.stopService(Intent(context, AlarmRingService::class.java))
     AlarmStore.clearPending(context)
     try {
@@ -332,6 +367,17 @@ class AlarmRingService : Service() {
     }
     startSound(spec)
     if (spec.vibrate || spec.tone == "none") startVibration()
+    // Failsafe: NEVER ring forever without a stop path. If notifications
+    // are disabled the user may have no visible Dismiss, so stop in 2 min;
+    // otherwise cap ringing at 10 minutes.
+    val nm2 = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    val capMs = if (nm2.areNotificationsEnabled()) 10 * 60_000L else 2 * 60_000L
+    handler.postDelayed({
+      AlarmStore.log(this, "auto-stop after ${capMs / 60000}min (notifEnabled=${nm2.areNotificationsEnabled()})")
+      AlarmStore.clearPending(this)
+      try { nm2.cancel(NOTIF_ID) } catch (e: Exception) { }
+      stopSelf()
+    }, capMs)
     return START_STICKY
   }
 
@@ -509,6 +555,45 @@ class WakeUpAlarmModule : Module() {
       val ctx = appContext.reactContext ?: return@AsyncFunction null
       val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
         data = Uri.parse("package:${ctx.packageName}")
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      try { ctx.startActivity(intent) } catch (e: Exception) { }
+      null
+    }
+
+    AsyncFunction("getDiagnostics") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
+      ensureAlarmChannel(ctx)
+      val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+      val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+      val now = System.currentTimeMillis()
+      val next = AlarmStore.all(ctx).filter { it.triggerAtMs > now }.minByOrNull { it.triggerAtMs }
+      val pkg = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0) } catch (e: Exception) { null }
+      mapOf(
+        "versionName" to (pkg?.versionName ?: APP_VERSION),
+        "versionCode" to (if (Build.VERSION.SDK_INT >= 28) (pkg?.longVersionCode ?: 0L).toInt() else @Suppress("DEPRECATION") (pkg?.versionCode ?: 0)),
+        "sdkInt" to Build.VERSION.SDK_INT,
+        "device" to "${Build.MANUFACTURER} ${Build.MODEL}",
+        "notificationsEnabled" to nm.areNotificationsEnabled(),
+        "postNotificationsGranted" to (Build.VERSION.SDK_INT < 33 ||
+          ctx.checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED),
+        "channelImportance" to (nm.getNotificationChannel(CHANNEL_ID)?.importance ?: -1),
+        "canFullScreen" to (Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()),
+        "exactAlarm" to (Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+          ctx.checkSelfPermission("android.permission.USE_EXACT_ALARM") == PackageManager.PERMISSION_GRANTED ||
+          am.canScheduleExactAlarms()),
+        "batteryUnrestricted" to pm.isIgnoringBatteryOptimizations(ctx.packageName),
+        "pendingRingId" to (AlarmStore.pending(ctx)?.id ?: ""),
+        "nextAlarmMs" to (next?.triggerAtMs?.toDouble() ?: 0.0),
+        "ringLog" to AlarmStore.ringLog(ctx)
+      )
+    }
+
+    AsyncFunction("openNotificationSettings") {
+      val ctx = appContext.reactContext ?: return@AsyncFunction null
+      val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
       try { ctx.startActivity(intent) } catch (e: Exception) { }
