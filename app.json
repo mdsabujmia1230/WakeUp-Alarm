@@ -2,7 +2,7 @@
   "expo": {
     "name": "WakeUp Alarm",
     "slug": "wakeup-alarm",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -37,7 +37,7 @@
         "ACCESS_FINE_LOCATION",
         "READ_CALENDAR"
       ],
-      "versionCode": 3
+      "versionCode": 4
     },
     "web": {
       "favicon": "./assets/favicon.png"

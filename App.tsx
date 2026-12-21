@@ -257,6 +257,21 @@ export default function App() {
     return () => { stopped = true; clearInterval(interval); sub.remove(); };
   }, [loaded]);
 
+  // Permission recheck on EVERY launch, even for already-onboarded users:
+  // upgrading from a build without the hard gate (or revoking a permission
+  // in Settings) must not silently return to "alarm rings, no notification,
+  // no Dismiss". Android 15 realme: full-screen + notifications are the two
+  // that decide whether a stop path is visible.
+  useEffect(() => {
+    if (!loaded || !nativeAlarm) return;
+    (async () => {
+      const diag = await nativeAlarm.getDiagnostics().catch(() => null);
+      if (diag && (!diag.notificationsEnabled || !diag.canFullScreen)) {
+        setShowPermissions(true);
+      }
+    })();
+  }, [loaded]);
+
   if (!loaded) return null;
 
   const colors = palette(settings);

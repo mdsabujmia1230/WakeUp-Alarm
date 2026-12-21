@@ -202,7 +202,7 @@ export default function Onboarding({ settings, onDone }: { settings: Settings; o
         )}
 
         {(() => {
-          const blocked = notifGranted === false || exactGranted === false || fullScreenGranted === false;
+          const blocked = notifGranted !== true || exactGranted !== true || fullScreenGranted !== true;
           return (
             <>
               {blocked ? (

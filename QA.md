@@ -60,3 +60,16 @@ Sabuj: alarm rang on time, NO notification, nothing in app, uninstall to stop.
 - [ ] realme UI 6 manual steps (user): Notifications Allow + Lock screen ON,
       Battery → Allow background activity / Don't optimize, Auto-launch ON.
 - [ ] Real-device verdict pending Sabuj test.
+
+## v1.0.3 (2026-12-21) — final review before APK handover
+Review found one remaining hole: users upgrading from a pre-hard-gate build
+(onboarded=true) never saw the permission gate, and Start was enabled while
+permission checks were still loading (null state).
+- [x] Permission recheck on every launch: notifications/full-screen missing
+      → permissions screen, even if already onboarded.
+- [x] Onboarding Start blocked until all three checks return true.
+- [x] Ring channel v5 at IMPORTANCE_MAX; direct activity launch also when
+      full-screen intent not granted (not only when notification failed).
+- [x] Version 1.0.3 / versionCode 4 shown in diagnostics + notification.
+- [x] APK built + verified (aapt2 badging/permissions) before handover.
+- [ ] Real-device verdict on realme C55 Android 15 pending Sabuj install.

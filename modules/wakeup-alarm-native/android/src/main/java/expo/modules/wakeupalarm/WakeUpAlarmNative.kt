@@ -32,8 +32,8 @@ import org.json.JSONObject
 import java.util.Calendar
 
 private const val PREFS = "wakeup_alarm_native"
-private const val CHANNEL_ID = "alarm-ring-v4"
-private const val APP_VERSION = "1.0.2"
+private const val CHANNEL_ID = "alarm-ring-v5"
+private const val APP_VERSION = "1.0.3"
 private const val NOTIF_ID = 42001
 
 data class AlarmSpec(
@@ -186,7 +186,7 @@ fun ensureAlarmChannel(ctx: Context) {
   if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
   val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
   if (nm.getNotificationChannel(CHANNEL_ID) != null) return
-  val channel = NotificationChannel(CHANNEL_ID, "Alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+  val channel = NotificationChannel(CHANNEL_ID, "Alarms", NotificationManager.IMPORTANCE_MAX).apply {
     description = "Wake-up alarms"
     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
     setBypassDnd(true)
@@ -266,7 +266,8 @@ class AlarmReceiver : BroadcastReceiver() {
       posted = nm.activeNotifications.any { it.id == NOTIF_ID }
     } catch (e: Exception) { }
     AlarmStore.log(context, "fire id=${spec.id} notifEnabled=$notifEnabled posted=$posted fullScreen=${if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true}")
-    if (!notifEnabled || !posted) {
+    val canFullScreen = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()
+    if (!notifEnabled || !posted || !canFullScreen) {
       // No visible notification = no stop path. Try launching the app
       // directly; setAlarmClock receivers are exempt from most background
       // activity launch restrictions. Service also auto-stops sooner.
