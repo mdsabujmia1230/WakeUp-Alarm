@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import { nativeAlarm } from '../modules/wakeup-alarm-native/src';
 import { Alarm, Reminder, RingtoneId, Settings, nextFireDate, nextReminderDate, pad } from './types';
 
-export const ALARM_CHANNEL = 'alarms-v2';
+export const ALARM_CHANNEL = 'alarms-v3';
 export const TIMER_CHANNEL = 'timers-v2';
 
 /**
@@ -74,7 +74,7 @@ function toneFile(ringtone: RingtoneId): string | null {
 }
 
 /** Android plays the channel's sound, so each tone needs its own channel. */
-function channelFor(prefix: 'alarms-v2' | 'reminders-v2', ringtone: RingtoneId): string {
+function channelFor(prefix: 'alarms-v3' | 'reminders-v2', ringtone: RingtoneId): string {
   if (ringtone === 'none') return `${prefix}-silent`;
   if (ringtone === 'bell' || ringtone === 'gentle' || ringtone === 'urgent') {
     return `${prefix}-${ringtone}`;
@@ -169,14 +169,18 @@ function alarmContent(alarm: Alarm, snoozeCount: number, wakeUpReRing = false) {
 async function nativeSchedule(
   alarm: Alarm,
   settings: Settings | undefined,
-  opts: { at: Date; snoozeCount: number; wakeUpReRing?: boolean; repeat: boolean },
+  opts: { at: Date; snoozeCount: number; wakeUpReRing?: boolean; repeat: boolean; snooze?: boolean },
 ): Promise<boolean> {
   if (!nativeAlarm) return false;
   const tone = alarm.ringtone === 'random'
     ? (['alarm', 'bell', 'gentle', 'urgent'] as const)[Math.floor(Math.random() * 4)]
     : alarm.ringtone;
   await nativeAlarm.schedule({
-    id: opts.wakeUpReRing ? `${alarm.id}-wakeup-rering` : alarm.id,
+    id: opts.wakeUpReRing
+      ? `${alarm.id}-wakeup-rering`
+      : opts.snooze
+        ? `${alarm.id}-snooze`
+        : alarm.id,
     triggerAtMs: opts.at.getTime(),
     label: alarm.label,
     tone,
@@ -209,6 +213,7 @@ export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true, sett
     for (const seenId of seenNativeIds) {
       if (!currentIds.has(seenId)) {
         await nativeAlarm?.cancel(seenId).catch(() => {});
+        await nativeAlarm?.cancel(`${seenId}-snooze`).catch(() => {});
         await nativeAlarm?.cancel(`${seenId}-wakeup-rering`).catch(() => {});
       }
     }
@@ -239,6 +244,7 @@ export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true, sett
     for (const alarm of alarms) {
       if (!alarm.enabled) {
         await nativeAlarm?.cancel(alarm.id).catch(() => {});
+        await nativeAlarm?.cancel(`${alarm.id}-snooze`).catch(() => {});
         continue;
       }
       // Native exact alarm at next occurrence (repeat re-arms natively).
@@ -269,7 +275,7 @@ export function syncAlarmSchedules(alarms: Alarm[], upcomingEnabled = true, sett
         continue;
       }
       const content = alarmContent(alarm, 0);
-      const channelId = channelFor('alarms-v2', alarm.ringtone);
+      const channelId = channelFor('alarms-v3', alarm.ringtone);
       if (alarm.days.length === 7) {
         await Notifications.scheduleNotificationAsync({
           identifier: `alarm-${alarm.id}-daily`,
@@ -347,7 +353,7 @@ export function scheduleSnooze(alarm: Alarm, snoozeCount: number, settings?: Set
       : base;
     const date = new Date(Date.now() + minutes * 60_000);
     const usedNative = await nativeSchedule(alarm, settings, {
-      at: date, snoozeCount, repeat: alarm.days.length > 0,
+      at: date, snoozeCount, repeat: alarm.days.length > 0, snooze: true,
     }).catch(() => false);
     if (usedNative) return minutes;
     await Notifications.scheduleNotificationAsync({
@@ -356,7 +362,7 @@ export function scheduleSnooze(alarm: Alarm, snoozeCount: number, settings?: Set
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date,
-        channelId: channelFor('alarms-v2', alarm.ringtone),
+        channelId: channelFor('alarms-v3', alarm.ringtone),
         delivery: 'alarmClock',
       },
     });
@@ -421,7 +427,7 @@ export function scheduleWakeUpCheck(alarm: Alarm, settings?: Settings) {
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: new Date(checkAt.getTime() + 2 * 60_000),
-        channelId: channelFor('alarms-v2', alarm.ringtone),
+        channelId: channelFor('alarms-v3', alarm.ringtone),
         delivery: 'alarmClock',
       },
     });

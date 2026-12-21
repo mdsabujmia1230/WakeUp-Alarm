@@ -1,0 +1,43 @@
+# WakeUp Alarm — QA Checklist (stable release 1.0.1, 2026-12-21)
+
+Ideal alarm app must-haves, checked in code. ✅ code-verified · 🔧 fixed this release · 📱 needs real-phone verdict
+
+## Ringing reliability
+- ✅ Exact scheduling via `AlarmManager.setAlarmClock` (Doze/OEM exempt)
+- 🔧 Notification posted directly by receiver, not only via foreground service
+- 🔧 Dismiss + Snooze actions always on the notification itself
+- ✅ Full-screen intent + `showWhenLocked`/`turnScreenOn` over lock screen
+- 🔧 Pending-ring race: cold start no longer clears ringing record before alarms load
+- 🔧 Snooze uses its own native id; app-open resync cannot overwrite a pending snooze
+- 🔧 Ring service recovers spec after process death (START_STICKY null intent)
+- 🔧 Exact-alarm permission revoked → falls back instead of crashing silently
+- ✅ Boot receiver re-arms alarms after reboot/timezone change
+- ✅ Repeat alarms re-arm next occurrence at fire time
+- 📱 Locked / unlocked / app-killed / reboot ringing on Sabuj's phone
+- 📱 Full-screen intent grant on Android 14+ (Settings step in onboarding)
+
+## Sound & dismiss
+- ✅ Looping alarm-stream sound, gradual ramp audible fast (~8s to full)
+- ✅ Alarm stream volume raised if too low; vibration pattern; wake lock with timeout
+- ✅ Challenges: math / password / QR / shake; dismiss always reachable
+- 🔧 Ringing screen shows even if onboarding/permissions screen was open
+- 📱 Custom tone file, QR scan, shake on real device
+
+## Permissions onboarding
+- ✅ Notifications, exact alarms, full-screen intent, battery optimisation steps
+- 📱 OEM autostart/battery settings (Xiaomi/Samsung/etc.) — manual step
+
+## Other features (must not break alarm)
+- ✅ Multiple timers + finish notification; stopwatch laps survive tab switch
+- ✅ Reminders with repeat; upcoming-alarm notification with dismiss
+- ✅ Wake-up check re-ring; themes, default dark
+- ✅ TypeScript typecheck + lint pass; Kotlin native module compile-verified
+  (Gradle daemon cannot run in the build VM — socket failure; compiled with
+  kotlinc against android.jar + API stubs, full APK build on Sabuj's Mac)
+
+## 5-minute phone test
+1. Install, grant: notifications, exact alarms, full-screen, battery unrestricted.
+2. Alarm +2 min → lock phone → must ring full-screen on time, sound rising.
+3. Snooze from notification → rings again after snooze minutes.
+4. Alarm +2 min → swipe-kill app → lock → must still ring; Dismiss from notification stops it.
+5. Open app while ringing → ringing screen with working dismiss.

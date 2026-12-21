@@ -222,17 +222,19 @@ export default function App() {
   // when the app was already running or just cold-started over lock screen.
   useEffect(() => {
     const native = nativeAlarm;
-    if (!native) return;
+    if (!native || !loaded) return;
     let stopped = false;
     const check = async () => {
       const pending = await native.getPendingRing().catch(() => null);
       if (stopped || !pending) return;
-      const alarm = alarmsRef.current.find((a) => a.id === pending.alarmId);
-      if (!alarm) {
-        await native.clearPendingRing().catch(() => {});
-        return;
-      }
-      await native.clearPendingRing().catch(() => {});
+      // Snooze / wake-up re-ring specs carry suffixed ids.
+      const baseId = pending.alarmId.replace(/-(snooze|wakeup-rering)$/, '');
+      const alarm = alarmsRef.current.find((a) => a.id === baseId);
+      // NEVER clear pending here: on cold start alarms may not be loaded
+      // yet, and clearing destroyed the only record of the ringing alarm
+      // (ringing screen never showed inside the app). Pending is cleared
+      // by stopRinging() on snooze/dismiss.
+      if (!alarm) return;
       setRinging((cur) =>
         cur && cur.alarm.id === alarm.id
           ? cur
@@ -252,7 +254,7 @@ export default function App() {
   const colors = palette(settings);
   const statusStyle = settings.theme !== 'light' ? 'light' : 'dark';
 
-  if (!settings.onboarded || showPermissions) {
+  if ((!settings.onboarded || showPermissions) && !ringing) {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>

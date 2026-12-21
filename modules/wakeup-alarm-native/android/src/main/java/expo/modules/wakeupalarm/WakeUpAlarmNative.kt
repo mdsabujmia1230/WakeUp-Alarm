@@ -32,7 +32,7 @@ import org.json.JSONObject
 import java.util.Calendar
 
 private const val PREFS = "wakeup_alarm_native"
-private const val CHANNEL_ID = "alarms-v2"
+private const val CHANNEL_ID = "alarm-ring-v3"
 private const val NOTIF_ID = 42001
 
 data class AlarmSpec(
@@ -122,7 +122,16 @@ object AlarmScheduler {
     }
     // setAlarmClock: exact, exempt from Doze and OEM battery deferral,
     // shows next-alarm icon in status bar. This is THE alarm API.
-    am.setAlarmClock(AlarmManager.AlarmClockInfo(spec.triggerAtMs, showIntent), pendingIntent(ctx, spec))
+    try {
+      am.setAlarmClock(AlarmManager.AlarmClockInfo(spec.triggerAtMs, showIntent), pendingIntent(ctx, spec))
+    } catch (e: SecurityException) {
+      // Exact-alarm permission revoked: still fire, as close as allowed.
+      try {
+        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, spec.triggerAtMs, pendingIntent(ctx, spec))
+      } catch (e2: SecurityException) {
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, spec.triggerAtMs, pendingIntent(ctx, spec))
+      }
+    }
   }
 
   fun cancel(ctx: Context, id: String) {
@@ -208,6 +217,17 @@ fun buildRingNotification(ctx: Context, spec: AlarmSpec): Notification {
     )
     builder.addAction(android.R.drawable.ic_lock_idle_alarm, "Snooze ${spec.snoozeMinutes} min", snoozePi)
   }
+  // Dismiss must ALWAYS be reachable from the notification itself, even if
+  // the full-screen intent is not granted or the app fails to open.
+  val dismissIntent = Intent(ctx, AlarmActionReceiver::class.java).apply {
+    action = "com.sabuj.wakeupalarm.DISMISS"
+    putExtra("spec", spec.toJson())
+  }
+  val dismissPi = PendingIntent.getBroadcast(
+    ctx, 9103, dismissIntent,
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+  )
+  builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Dismiss", dismissPi)
   return builder.build()
 }
 
@@ -220,11 +240,23 @@ class AlarmReceiver : BroadcastReceiver() {
     val next = AlarmScheduler.nextRepeat(spec, System.currentTimeMillis())
     if (next != null) AlarmScheduler.schedule(context, next)
     else if (!spec.wakeUpReRing) AlarmStore.remove(context, spec.id)
+    // Post the notification DIRECTLY first. Previously it only existed as
+    // the foreground-service notification: if starting the service was
+    // blocked/threw on the device, no notification ever appeared and the
+    // ringing alarm could not be stopped from outside the app.
+    try {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      nm.notify(NOTIF_ID, buildRingNotification(context, spec))
+    } catch (e: Exception) { }
     val service = Intent(context, AlarmRingService::class.java).apply {
       putExtra("spec", spec.toJson())
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(service)
-    else context.startService(service)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(service)
+      else context.startService(service)
+    } catch (e: Exception) {
+      // Notification above stays visible with Snooze/Dismiss actions.
+    }
   }
 }
 
@@ -233,8 +265,13 @@ class AlarmActionReceiver : BroadcastReceiver() {
     val spec = intent.getStringExtra("spec")?.let(AlarmSpec::fromJson) ?: return
     context.stopService(Intent(context, AlarmRingService::class.java))
     AlarmStore.clearPending(context)
+    try {
+      val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+      nm.cancel(NOTIF_ID)
+    } catch (e: Exception) { }
     if (intent.action == "com.sabuj.wakeupalarm.SNOOZE") {
       val snoozed = spec.copy(
+        id = if (spec.id.endsWith("-snooze")) spec.id else "${spec.id}-snooze",
         triggerAtMs = System.currentTimeMillis() + spec.snoozeMinutes * 60_000L,
         snoozeCount = spec.snoozeCount + 1,
         repeatDaysCsv = ""
@@ -271,13 +308,23 @@ class AlarmRingService : Service() {
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // START_STICKY restart after process death delivers a null intent:
+    // recover the ringing alarm from the pending store instead of dying.
     val spec = intent?.getStringExtra("spec")?.let(AlarmSpec::fromJson)
+      ?: AlarmStore.pending(this)
     if (spec == null) { stopSelf(); return START_NOT_STICKY }
     val notification = buildRingNotification(this, spec)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-    } else {
-      startForeground(NOTIF_ID, notification)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+      } else {
+        startForeground(NOTIF_ID, notification)
+      }
+    } catch (e: Exception) {
+      try {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(NOTIF_ID, notification)
+      } catch (e2: Exception) { }
     }
     val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
     wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "WakeUpAlarm:ring").apply {
@@ -411,6 +458,10 @@ class WakeUpAlarmModule : Module() {
       val ctx = appContext.reactContext ?: return@AsyncFunction null
       ctx.stopService(Intent(ctx, AlarmRingService::class.java))
       AlarmStore.clearPending(ctx)
+      try {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(NOTIF_ID)
+      } catch (e: Exception) { }
       null
     }
 
